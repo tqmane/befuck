@@ -386,13 +386,12 @@ internal object KnownMappings31020 : HostMappings("3.102.0", 3606719L) {
         }
     }
 
-    override fun feedBlurBranchMethod(loader: ClassLoader): Method? = runCatching {
-        Class.forName("swf", false, loader).declaredMethods.singleOrNull { candidate ->
-            !Modifier.isStatic(candidate.modifiers) &&
-                candidate.name == "invoke" &&
-                candidate.returnType == Any::class.java &&
-                candidate.parameterCount == 3 &&
-                candidate.parameterTypes.all { it == Any::class.java }
+    override fun feedPostBlurSwitchInvoke(loader: ClassLoader): Method? = runCatching {
+        val switchClass = Class.forName("swf", false, loader)
+        val ownerField = switchClass.getDeclaredField("u")
+        require(ownerField.type.name == "xwf" && !Modifier.isStatic(ownerField.modifiers))
+        switchClass.getDeclaredMethod("invoke", Any::class.java, Any::class.java, Any::class.java).takeIf {
+            it.returnType == Any::class.java && !Modifier.isStatic(it.modifiers)
         }?.apply { isAccessible = true }
     }.getOrNull()
 }

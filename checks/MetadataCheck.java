@@ -478,7 +478,7 @@ public final class MetadataCheck {
                 && mapping.getHostPairIpProgram().getStringPools().size() == 32;
         assert mapping.getSigningCertificateSha256() != null;
         var absent = new ClassLoader(null) {};
-        assert mapping.feedBlurBranchMethod(absent) == null;
+        assert mapping.feedPostBlurSwitchInvoke(absent) == null;
         assert mapping.resolvePullDownGridCardComposable(absent) == null;
         assert mapping.resolvePullDownGridMediaComposable(absent) == null;
         assert mapping.postMapSymbols(absent) == null;

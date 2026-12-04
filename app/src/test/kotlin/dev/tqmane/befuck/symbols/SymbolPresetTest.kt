@@ -60,6 +60,18 @@ class SymbolPresetTest {
         }
     }
 
+    @Test fun mappings31011UseDomainBlurStateClassesAndRewriter() {
+        val mapping = KnownMappings.find("3.101.1", 3606462L)!!
+        assertEquals("a48", mapping.className(HostClass.BlurredPostState))
+        assertEquals("b48", mapping.className(HostClass.RegularPostState))
+        assertEquals("c48", mapping.className(HostClass.PostViewState))
+        assertEquals("d48", mapping.className(HostClass.HomeFeedPost))
+        val rewriterMethod = mapping.javaClass.getMethod("feedBlurModelRewriter", ClassLoader::class.java)
+        assertEquals(HostMappings::class.java, rewriterMethod.declaringClass)
+        val blurSwitchMethod = mapping.javaClass.getMethod("feedPostBlurSwitchInvoke", ClassLoader::class.java)
+        assertEquals(KnownMappings31011::class.java, blurSwitchMethod.declaringClass)
+    }
+
     @Test fun preset31020MatchesCodecSchemaAndGridClickMappings() {
         val preset = RuntimeEnvironment.getApplication().assets.open("befuck/symbols-3606719.json")
             .bufferedReader().use { JSONObject(it.readText()) }
@@ -79,5 +91,18 @@ class SymbolPresetTest {
             @Suppress("UNCHECKED_CAST") val names = field.get(SymbolCacheCodec) as List<String>
             names.forEach { assertTrue("Preset 3.102.0 missing $it", record.has(it)) }
         }
+    }
+
+    @Test fun mappings31020UseDomainBlurStateClassesAndRewriter() {
+        val mapping = KnownMappings.find("3.102.0", 3606719L)!!
+        assertEquals("qd8", mapping.className(HostClass.BlurredPostState))
+        assertEquals("rd8", mapping.className(HostClass.RegularPostState))
+        assertEquals("sd8", mapping.className(HostClass.PostViewState))
+        assertEquals("td8", mapping.className(HostClass.HomeFeedPost))
+        assertEquals(14, mapping.homeFeedPostFieldCount)
+        val rewriterMethod = mapping.javaClass.getMethod("feedBlurModelRewriter", ClassLoader::class.java)
+        assertEquals(HostMappings::class.java, rewriterMethod.declaringClass)
+        val blurSwitchMethod = mapping.javaClass.getMethod("feedPostBlurSwitchInvoke", ClassLoader::class.java)
+        assertEquals(KnownMappings31020::class.java, blurSwitchMethod.declaringClass)
     }
 }
