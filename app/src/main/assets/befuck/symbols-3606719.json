@@ -1,0 +1,924 @@
+{
+  "schema": 10,
+  "version_code": 3606719,
+  "package": "com.bereal.ft",
+  "symbols": {
+    "kind": "symbols",
+    "values": {
+      "packageName": "com.bereal.ft",
+      "versionName": "3.102.0",
+      "sourceIdentity": "bundled:com.bereal.ft:3606719",
+      "dexKitAvailable": true,
+      "stringFields": {
+        "kind": "map",
+        "values": {}
+      },
+      "cameraCountdownComposableMethod": {
+        "kind": "method",
+        "owner": "jw7",
+        "name": "a",
+        "parameters": [
+          "float",
+          "int",
+          "long",
+          "androidx.compose.runtime.Composer",
+          "androidx.compose.ui.Modifier",
+          "java.lang.String"
+        ],
+        "returns": "void"
+      },
+      "feedMediaSymbols": {
+        "kind": "feed",
+        "values": {
+          "postModelClass": null,
+          "postDeserializerMethod": null,
+          "postIdField": null,
+          "postTakenAtField": null,
+          "postCaptionField": null,
+          "postPrimaryField": null,
+          "postPrimaryMediaField": null,
+          "postSecondaryField": null,
+          "postSecondaryMediaField": null,
+          "postBtsMediaField": null,
+          "mediaUrlField": null,
+          "mediaWidthField": null,
+          "mediaHeightField": null,
+          "mediaTypeField": null,
+          "postFeedCardComposableMethod": {
+            "kind": "method",
+            "owner": "y3i",
+            "name": "a",
+            "parameters": [
+              "androidx.compose.ui.Modifier",
+              "gvh",
+              "fm9",
+              "g7b",
+              "v17",
+              "androidx.compose.runtime.State",
+              "bm9",
+              "d98",
+              "boolean",
+              "km9",
+              "java.lang.String",
+              "androidx.compose.runtime.Composer",
+              "int",
+              "int"
+            ],
+            "returns": "void"
+          },
+          "postDataIdField": {
+            "kind": "field",
+            "owner": "gsh",
+            "name": "a",
+            "type": "java.lang.String"
+          },
+          "postDataIsMineField": {
+            "kind": "field",
+            "owner": "gsh",
+            "name": "h",
+            "type": "boolean"
+          },
+          "viewStatePostDataField": {
+            "kind": "field",
+            "owner": "gvh",
+            "name": "a",
+            "type": "gsh"
+          },
+          "viewStateDualMediaField": {
+            "kind": "field",
+            "owner": "gvh",
+            "name": "c",
+            "type": "e67"
+          },
+          "viewStateRealSponsoredPostUiStateField": {
+            "kind": "field",
+            "owner": "gvh",
+            "name": "h",
+            "type": "ewj"
+          },
+          "dualMediaPrimaryField": {
+            "kind": "field",
+            "owner": "e67",
+            "name": "a",
+            "type": "x57"
+          },
+          "dualMediaSecondaryField": {
+            "kind": "field",
+            "owner": "e67",
+            "name": "b",
+            "type": "x57"
+          },
+          "blurredMediaRenderMethod": {
+            "kind": "method",
+            "owner": "exh",
+            "name": "a",
+            "parameters": [
+              "androidx.compose.ui.Modifier",
+              "e67",
+              "boolean",
+              "androidx.compose.runtime.State",
+              "n77",
+              "androidx.compose.runtime.State",
+              "f67",
+              "boolean",
+              "androidx.compose.runtime.State",
+              "bm9",
+              "boolean",
+              "fm9",
+              "fm9",
+              "fm9",
+              "fm9",
+              "fm9",
+              "java.lang.String",
+              "androidx.compose.runtime.Composer",
+              "int"
+            ],
+            "returns": "void"
+          },
+          "blurredOverlayComposableMethod": {
+            "kind": "method",
+            "owner": "ve8",
+            "name": "a",
+            "parameters": [
+              "androidx.compose.ui.Modifier",
+              "w02",
+              "bm9",
+              "androidx.compose.runtime.Composer",
+              "int"
+            ],
+            "returns": "void"
+          },
+          "corePostLocationSymbols": {
+            "kind": "core-location",
+            "values": {
+              "coreClass": {
+                "kind": "class",
+                "name": "cq5"
+              },
+              "owner": {
+                "kind": "field",
+                "owner": "cq5",
+                "name": "b",
+                "type": "eh1"
+              },
+              "ownerUid": {
+                "kind": "field",
+                "owner": "eh1",
+                "name": "uid",
+                "type": "java.lang.String"
+              },
+              "point": {
+                "kind": "field",
+                "owner": "cq5",
+                "name": "f",
+                "type": "cec"
+              },
+              "latitude": {
+                "kind": "field",
+                "owner": "cec",
+                "name": "latitude",
+                "type": "double"
+              },
+              "longitude": {
+                "kind": "field",
+                "owner": "cec",
+                "name": "longitude",
+                "type": "double"
+              },
+              "postId": {
+                "kind": "field",
+                "owner": "cq5",
+                "name": "a",
+                "type": "java.lang.String"
+              },
+              "nativeFriendStatus": {
+                "kind": "field",
+                "owner": "eh1",
+                "name": "status",
+                "type": "brk"
+              }
+            }
+          },
+          "mapPlaceholderLocationSymbols": {
+            "kind": "map-placeholder-location",
+            "values": {
+              "constructors": [
+                {
+                  "kind": "constructor",
+                  "owner": "tuc",
+                  "parameters": [
+                    "int",
+                    "java.lang.String",
+                    "java.lang.String",
+                    "boolean",
+                    "java.lang.String",
+                    "java.lang.String",
+                    "java.lang.String",
+                    "java.lang.String",
+                    "java.lang.String",
+                    "double",
+                    "double",
+                    "java.lang.String",
+                    "boolean",
+                    "boolean",
+                    "boolean",
+                    "boolean"
+                  ]
+                },
+                {
+                  "kind": "constructor",
+                  "owner": "tuc",
+                  "parameters": [
+                    "java.lang.String",
+                    "java.lang.String",
+                    "boolean",
+                    "java.lang.String",
+                    "java.lang.String",
+                    "java.lang.String",
+                    "java.lang.String",
+                    "java.lang.String",
+                    "double",
+                    "double",
+                    "java.lang.String",
+                    "boolean",
+                    "boolean",
+                    "boolean",
+                    "boolean"
+                  ]
+                }
+              ],
+              "postId": {
+                "kind": "field",
+                "owner": "tuc",
+                "name": "postId",
+                "type": "java.lang.String"
+              },
+              "isFriend": {
+                "kind": "field",
+                "owner": "tuc",
+                "name": "isFriend",
+                "type": "boolean"
+              },
+              "latitude": {
+                "kind": "field",
+                "owner": "tuc",
+                "name": "latitude",
+                "type": "double"
+              },
+              "longitude": {
+                "kind": "field",
+                "owner": "tuc",
+                "name": "longitude",
+                "type": "double"
+              },
+              "fetchMethod": {
+                "kind": "method",
+                "owner": "yw9",
+                "name": "a",
+                "parameters": [
+                  "java.lang.String",
+                  "dj5"
+                ],
+                "returns": "java.lang.Object"
+              },
+              "factoryMethod": {
+                "kind": "method",
+                "owner": "ps1",
+                "name": "invoke",
+                "parameters": [
+                  "java.lang.Object",
+                  "java.lang.Object"
+                ],
+                "returns": "java.lang.Object"
+              },
+              "coroutineBridgeClass": {
+                "kind": "class",
+                "name": "cgb"
+              }
+            }
+          },
+          "friendGraphSymbols": {
+            "kind": "friend-graph",
+            "values": {
+              "query": {
+                "kind": "method",
+                "owner": "imk",
+                "name": "invoke",
+                "parameters": [
+                  "java.lang.Object"
+                ],
+                "returns": "java.lang.Object"
+              },
+              "connectionType": {
+                "kind": "class",
+                "name": "androidx.sqlite.SQLiteConnection"
+              },
+              "statementType": {
+                "kind": "class",
+                "name": "androidx.sqlite.SQLiteStatement"
+              },
+              "friendsConverter": {
+                "kind": "method",
+                "owner": "nmk",
+                "name": "a",
+                "parameters": [
+                  "fnk"
+                ],
+                "returns": "java.lang.String"
+              },
+              "friendsType": {
+                "kind": "enum",
+                "owner": "fnk",
+                "name": "Friends"
+              }
+            }
+          },
+          "remotePostLocationSymbols": null,
+          "postDataOwnerUidField": {
+            "kind": "field",
+            "owner": "gsh",
+            "name": "c",
+            "type": "java.lang.String"
+          }
+        }
+      },
+      "timelineBlurredCardComposableMethod": null,
+      "pullDownGridCardComposableMethod": {
+        "kind": "method",
+        "owner": "s3j",
+        "name": "b",
+        "parameters": [
+          "rrn",
+          "java.lang.String",
+          "java.lang.String",
+          "n80",
+          "e67",
+          "b0b",
+          "bm9",
+          "bm9",
+          "bm9",
+          "fm9",
+          "o6j",
+          "g3j",
+          "boolean",
+          "boolean",
+          "bm9",
+          "boolean",
+          "bm9",
+          "boolean",
+          "androidx.compose.ui.Modifier",
+          "androidx.compose.runtime.Composer",
+          "int"
+        ],
+        "returns": "void"
+      },
+      "pullDownGridMediaComposableMethod": {
+        "kind": "method",
+        "owner": "r67",
+        "name": "a",
+        "parameters": [
+          "e67",
+          "androidx.compose.ui.Modifier",
+          "androidx.compose.runtime.State",
+          "boolean",
+          "t57",
+          "n77",
+          "fm9",
+          "androidx.compose.runtime.State",
+          "androidx.compose.runtime.State",
+          "androidx.compose.runtime.State",
+          "androidx.compose.runtime.State",
+          "bm9",
+          "fm9",
+          "bm9",
+          "fm9",
+          "bm9",
+          "fm9",
+          "fm9",
+          "boolean",
+          "rrn",
+          "fm9",
+          "fm9",
+          "f67",
+          "boolean",
+          "android.graphics.Bitmap$Config",
+          "g67",
+          "fm9",
+          "bm9",
+          "boolean",
+          "boolean",
+          "boolean",
+          "bm9",
+          "java.lang.String",
+          "androidx.compose.runtime.Composer",
+          "int",
+          "int",
+          "int",
+          "int",
+          "int",
+          "int"
+        ],
+        "returns": "void"
+      },
+      "homeGridPostTileComposableMethod": {
+        "kind": "method",
+        "owner": "c3a",
+        "name": "b",
+        "parameters": [
+          "ifj",
+          "bm9",
+          "rrn",
+          "java.lang.String",
+          "androidx.compose.runtime.Composer",
+          "int"
+        ],
+        "returns": "void"
+      },
+      "homeFeedCanBlurMapperMethod": {
+        "kind": "method",
+        "owner": "fc8",
+        "name": "a",
+        "parameters": [
+          "fc8",
+          "vd8",
+          "java.lang.String",
+          "boolean",
+          "ne0",
+          "ne0",
+          "a3i",
+          "hm9",
+          "fm9",
+          "och",
+          "yc8",
+          "hm9",
+          "java.util.List",
+          "mf8",
+          "rch",
+          "och",
+          "wne",
+          "boolean",
+          "t68",
+          "int"
+        ],
+        "returns": "ec8"
+      },
+      "homeFeedItemEmitterMethod": {
+        "kind": "method",
+        "owner": "gja",
+        "name": "emit",
+        "parameters": [
+          "java.lang.Object",
+          "cj5"
+        ],
+        "returns": "java.lang.Object"
+      },
+      "friendsOfFriendsFeedItemEmitterMethod": {
+        "kind": "method",
+        "owner": "fy8",
+        "name": "emit",
+        "parameters": [
+          "java.lang.Object",
+          "cj5"
+        ],
+        "returns": "java.lang.Object"
+      },
+      "postDomainModelClass": {
+        "kind": "class",
+        "name": "zbm"
+      },
+      "postDomainModelConstructor": {
+        "kind": "constructor",
+        "owner": "zbm",
+        "parameters": [
+          "wrh",
+          "n4i",
+          "qxh",
+          "jbb",
+          "cec",
+          "int",
+          "yzm",
+          "long",
+          "long",
+          "boolean",
+          "boolean",
+          "qrg",
+          "boolean",
+          "boolean",
+          "boolean",
+          "java.lang.String",
+          "java.util.List",
+          "java.util.ArrayList",
+          "java.lang.String",
+          "java.lang.String",
+          "java.lang.Integer",
+          "java.util.List",
+          "m87",
+          "m87",
+          "m87",
+          "ttl",
+          "boolean",
+          "boolean"
+        ]
+      },
+      "postDomainModelFieldOrder": [
+        {
+          "kind": "field",
+          "owner": "zbm",
+          "name": "a",
+          "type": "wrh"
+        },
+        {
+          "kind": "field",
+          "owner": "zbm",
+          "name": "b",
+          "type": "n4i"
+        },
+        {
+          "kind": "field",
+          "owner": "zbm",
+          "name": "c",
+          "type": "qxh"
+        },
+        {
+          "kind": "field",
+          "owner": "zbm",
+          "name": "d",
+          "type": "jbb"
+        },
+        {
+          "kind": "field",
+          "owner": "zbm",
+          "name": "e",
+          "type": "cec"
+        },
+        {
+          "kind": "field",
+          "owner": "zbm",
+          "name": "f",
+          "type": "int"
+        },
+        {
+          "kind": "field",
+          "owner": "zbm",
+          "name": "g",
+          "type": "yzm"
+        },
+        {
+          "kind": "field",
+          "owner": "zbm",
+          "name": "h",
+          "type": "long"
+        },
+        {
+          "kind": "field",
+          "owner": "zbm",
+          "name": "i",
+          "type": "long"
+        },
+        {
+          "kind": "field",
+          "owner": "zbm",
+          "name": "j",
+          "type": "boolean"
+        },
+        {
+          "kind": "field",
+          "owner": "zbm",
+          "name": "k",
+          "type": "boolean"
+        },
+        {
+          "kind": "field",
+          "owner": "zbm",
+          "name": "l",
+          "type": "qrg"
+        },
+        {
+          "kind": "field",
+          "owner": "zbm",
+          "name": "m",
+          "type": "boolean"
+        },
+        {
+          "kind": "field",
+          "owner": "zbm",
+          "name": "n",
+          "type": "boolean"
+        },
+        {
+          "kind": "field",
+          "owner": "zbm",
+          "name": "o",
+          "type": "boolean"
+        },
+        {
+          "kind": "field",
+          "owner": "zbm",
+          "name": "p",
+          "type": "java.lang.String"
+        },
+        {
+          "kind": "field",
+          "owner": "zbm",
+          "name": "q",
+          "type": "java.util.List"
+        },
+        {
+          "kind": "field",
+          "owner": "zbm",
+          "name": "r",
+          "type": "java.util.List"
+        },
+        {
+          "kind": "field",
+          "owner": "zbm",
+          "name": "s",
+          "type": "java.lang.String"
+        },
+        {
+          "kind": "field",
+          "owner": "zbm",
+          "name": "t",
+          "type": "java.lang.String"
+        },
+        {
+          "kind": "field",
+          "owner": "zbm",
+          "name": "u",
+          "type": "java.lang.Integer"
+        },
+        {
+          "kind": "field",
+          "owner": "zbm",
+          "name": "v",
+          "type": "java.util.List"
+        },
+        {
+          "kind": "field",
+          "owner": "zbm",
+          "name": "w",
+          "type": "m87"
+        },
+        {
+          "kind": "field",
+          "owner": "zbm",
+          "name": "x",
+          "type": "m87"
+        },
+        {
+          "kind": "field",
+          "owner": "zbm",
+          "name": "y",
+          "type": "m87"
+        },
+        {
+          "kind": "field",
+          "owner": "zbm",
+          "name": "z",
+          "type": "ttl"
+        },
+        {
+          "kind": "field",
+          "owner": "zbm",
+          "name": "A",
+          "type": "boolean"
+        },
+        {
+          "kind": "field",
+          "owner": "zbm",
+          "name": "B",
+          "type": "boolean"
+        }
+      ],
+      "postContentsClass": {
+        "kind": "class",
+        "name": "wrh"
+      },
+      "postContentsConstructor": {
+        "kind": "constructor",
+        "owner": "wrh",
+        "parameters": [
+          "pl1",
+          "pl1",
+          "pl1",
+          "pl1",
+          "pl1",
+          "e92"
+        ]
+      },
+      "postContentsFieldOrder": [
+        {
+          "kind": "field",
+          "owner": "wrh",
+          "name": "backContent",
+          "type": "pl1"
+        },
+        {
+          "kind": "field",
+          "owner": "wrh",
+          "name": "backContentPlaceHolder",
+          "type": "pl1"
+        },
+        {
+          "kind": "field",
+          "owner": "wrh",
+          "name": "frontContent",
+          "type": "pl1"
+        },
+        {
+          "kind": "field",
+          "owner": "wrh",
+          "name": "frontContentPlaceHolder",
+          "type": "pl1"
+        },
+        {
+          "kind": "field",
+          "owner": "wrh",
+          "name": "btsContent",
+          "type": "pl1"
+        },
+        {
+          "kind": "field",
+          "owner": "wrh",
+          "name": "btsSlot",
+          "type": "e92"
+        }
+      ],
+      "postMediaClass": {
+        "kind": "class",
+        "name": "pl1"
+      },
+      "postMediaConstructor": {
+        "kind": "constructor",
+        "owner": "pl1",
+        "parameters": [
+          "java.lang.String",
+          "int",
+          "int",
+          "ol1"
+        ]
+      },
+      "postCoreDraftClass": {
+        "kind": "class",
+        "name": "er5"
+      },
+      "postCoreDraftConstructor": {
+        "kind": "constructor",
+        "owner": "er5",
+        "parameters": [
+          "java.lang.String",
+          "wrh",
+          "n4i",
+          "qxh",
+          "jbb",
+          "cec",
+          "int",
+          "yzm",
+          "long",
+          "long",
+          "boolean",
+          "boolean",
+          "qrg",
+          "boolean",
+          "boolean",
+          "boolean",
+          "java.lang.String",
+          "java.util.List",
+          "java.util.List",
+          "java.lang.String",
+          "java.lang.String",
+          "java.lang.Integer",
+          "java.util.List",
+          "m87",
+          "m87",
+          "m87",
+          "java.lang.Boolean",
+          "java.lang.Boolean"
+        ]
+      },
+      "sendPostCoroutineConstructor": {
+        "kind": "constructor",
+        "owner": "yk1",
+        "parameters": [
+          "buh",
+          "er5",
+          "java.lang.String",
+          "cj5"
+        ]
+      },
+      "sendPostRepositoryInterface": {
+        "kind": "class",
+        "name": "wth"
+      },
+      "postUploadWorkerClass": {
+        "kind": "class",
+        "name": "bereal.app.data.post.repository.mypost.worker.UploadUnsentPostWorker"
+      },
+      "sendDraftMethod": {
+        "kind": "method",
+        "owner": "zrl",
+        "name": "a",
+        "parameters": [
+          "zbm",
+          "java.lang.String",
+          "is2"
+        ],
+        "returns": "java.lang.Object"
+      },
+      "friendsVisibility": {
+        "kind": "singleton",
+        "owner": "l4i",
+        "name": "INSTANCE"
+      },
+      "friendOfFriendsVisibility": {
+        "kind": "singleton",
+        "owner": "k4i",
+        "name": "INSTANCE"
+      },
+      "globalVisibility": {
+        "kind": "singleton",
+        "owner": "m4i",
+        "name": "INSTANCE"
+      },
+      "currentUserProviderClass": {
+        "kind": "class",
+        "name": "eaf"
+      },
+      "currentUserProviderMethod": {
+        "kind": "method",
+        "owner": "eaf",
+        "name": "h",
+        "parameters": [
+          "dj5"
+        ],
+        "returns": "java.lang.Object"
+      },
+      "currentUserUidField": {
+        "kind": "field",
+        "owner": "iep",
+        "name": "uid",
+        "type": "java.lang.String"
+      },
+      "cameraViewModelClass": {
+        "kind": "class",
+        "name": "ku2"
+      },
+      "cameraFacingEnumClass": {
+        "kind": "class",
+        "name": "p58"
+      },
+      "cameraBindConcurrentMethod": {
+        "kind": "method",
+        "owner": "ku2",
+        "name": "L",
+        "parameters": [
+          "androidx.lifecycle.LifecycleOwner",
+          "p58"
+        ],
+        "returns": "void"
+      },
+      "cameraOriginParserMethods": [
+        {
+          "kind": "method",
+          "owner": "qro",
+          "name": "m",
+          "parameters": [
+            "android.os.Bundle"
+          ],
+          "returns": "mu2"
+        },
+        {
+          "kind": "method",
+          "owner": "yyb",
+          "name": "k",
+          "parameters": [
+            "android.os.Bundle"
+          ],
+          "returns": "mu2"
+        }
+      ],
+      "locationRepositoryClass": {
+        "kind": "class",
+        "name": "jec"
+      },
+      "locationRequestMethod": {
+        "kind": "method",
+        "owner": "jec",
+        "name": "b",
+        "parameters": [
+          "boolean",
+          "dj5"
+        ],
+        "returns": "java.lang.Object"
+      },
+      "locationClientGetter": {
+        "kind": "method",
+        "owner": "jec",
+        "name": "a",
+        "parameters": [],
+        "returns": "com.google.android.gms.location.FusedLocationProviderClient"
+      },
+      "diagnostics": []
+    }
+  }
+}

@@ -99,6 +99,9 @@ public final class BeRealModule extends XposedModule {
 
         HostMappings mappings = KnownMappings.find(versionName, versionCode);
         host.setMappings(mappings);
+        if (mappings != null && mappings.getHostPairIpProgram() != null) {
+            repackaged.ensureProtectedRuntimeRestored(classLoader);
+        }
         Resources moduleResources = loadModuleResources(context);
         host.setModuleResources(moduleResources);
 
