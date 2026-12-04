@@ -12,6 +12,7 @@ abstract class HostMappings(val versionName: String, val versionCode: Long) {
     open val supportsSmsAuth: Boolean = true
     open val signingCertificateSha256: String? = null
     open val lifecycleDexAsset: String? = null
+    open val hostPairIpProgram: HostPairIpProgram? = null
     open val lifecycleBindings: List<LifecycleBinding> = emptyList()
     open val postContentsArity: Int = 5
     open val publishedPostIdField: String = "id"
@@ -20,6 +21,7 @@ abstract class HostMappings(val versionName: String, val versionCode: Long) {
     open val gridClickBranch: Int = 12
     open val mediaFlipBranch: Int = 27
     open val mediaOrientationArgument: Int = 9
+    open val homeFeedPostFieldCount: Int = 15
     open fun postMapSymbols(loader: ClassLoader): PostMapSymbols? = null
 
     open fun realMojiMenuClick(loader: ClassLoader): Method =
@@ -153,14 +155,14 @@ abstract class HostMappings(val versionName: String, val versionCode: Long) {
         val realmojisClass = type(HostClass.RealMojis, loader)
         val emptyListClass = type(HostClass.EmptyList, loader)
         val stateField = postClass.getDeclaredField("f").apply { isAccessible = true }
-        val postFields = Array(15) { i ->
+        val postFields = Array(homeFeedPostFieldCount) { i ->
             postClass.getDeclaredField(('a' + i).toString()).apply { isAccessible = true }
         }
         val corePostName = className(HostClass.CorePost)
         val postViewStateName = className(HostClass.PostViewState)
         val postConstructor = postClass.declaredConstructors.firstOrNull { candidate ->
             val p = candidate.parameterTypes
-            p.size == 15 && p[0] == String::class.java && p[1] == Boolean::class.javaPrimitiveType &&
+            p.size == homeFeedPostFieldCount && p[0] == String::class.java && p[1] == Boolean::class.javaPrimitiveType &&
                 p[2].name == corePostName && p[5].name == postViewStateName
         }?.apply { isAccessible = true } ?: throw NoSuchMethodException("HomeFeedPost full constructor")
         val emptyList = emptyListClass.getDeclaredField("a").apply { isAccessible = true }.get(null)
@@ -846,6 +848,7 @@ class LifecycleBinding(
     private val implementation: String,
     private val methodName: String,
     private val parameters: List<String>,
+    private val returnType: String? = null,
 ) {
     private fun field(loader: ClassLoader): Field = Class.forName(owner, false, loader)
         .getDeclaredField(fieldName).apply {
@@ -858,7 +861,8 @@ class LifecycleBinding(
     fun install(loader: ClassLoader, generated: ClassLoader) {
         val method = Class.forName(implementation, false, generated).getDeclaredMethod(methodName,
             *parameters.map { Class.forName(it, false, loader) }.toTypedArray())
-        require(Modifier.isStatic(method.modifiers) && method.returnType == Void.TYPE)
+        val expectedReturn = returnType?.let { Class.forName(it, false, loader) } ?: Void.TYPE
+        require(Modifier.isStatic(method.modifiers) && method.returnType == expectedReturn)
         field(loader).set(null, method)
     }
 }

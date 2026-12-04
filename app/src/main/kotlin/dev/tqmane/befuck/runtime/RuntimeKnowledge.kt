@@ -284,8 +284,10 @@ object RuntimeKnowledge {
     /** A local constructor check only: nothing is posted or sent to analytics. */
     fun verifyRecovery(): Boolean {
         check(enabled("auto_repair"))
-        if (KnownMappings.find(versionName, versionCode)?.requiresRuntimeRecovery != true) return verifySymbolRecovery()
-        val (field, constructor) = requireNotNull(KnownMappings.current().recoveryProbe(requireNotNull(loader)))
+        val mapping = KnownMappings.find(versionName, versionCode)
+        val probe = if (mapping?.requiresRuntimeRecovery == true) mapping.recoveryProbe(requireNotNull(loader)) else null
+        if (probe == null) return verifySymbolRecovery()
+        val (field, constructor) = probe
         val key = "${field.declaringClass.name}#${field.name}"
         val original = field.get(null)
         val saved = settings().getString(REPAIR + key, null)

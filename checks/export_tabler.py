@@ -9,6 +9,7 @@ from urllib.request import urlopen
 ROOT = Path(__file__).resolve().parents[1]
 PIN = 'bbed884d15354b5cebf2493371f20dc2d5e83eaf'  # Tabler 3.49.0
 NAMES = 'x settings-2 adjustments-horizontal arrow-up-right chevron-right chevron-left map-pin photo video download search current-location trash check refresh rotate-clockwise crop player-play player-pause upload users globe shield-check info-circle alert-triangle plus camera camera-rotate list-search circle-check folder bolt file-text arrows-exchange circle-dashed calendar'.split()
+FILLED_DRAWABLES = [('arrow-big-down', 'arrow-big-down-filled.svg', 'ic_befuck_download.xml')]
 
 def paths(svg):
     result = []
@@ -43,6 +44,9 @@ if args.fetch:
         relative = name if name == 'LICENSE' else 'icons/outline/'+name
         with urlopen(f'https://raw.githubusercontent.com/tabler/tabler-icons/{PIN}/{relative}', timeout=30) as response:
             (source/name).write_bytes(response.read())
+    for icon_name, local_name, _ in FILLED_DRAWABLES:
+        with urlopen(f'https://raw.githubusercontent.com/tabler/tabler-icons/{PIN}/icons/filled/{icon_name}.svg', timeout=30) as response:
+            (source/local_name).write_bytes(response.read())
 entries=[]
 for name in NAMES:
     entries.append('    '+name.upper().replace('-','_')+'(listOf('+', '.join(json.dumps(p) for p in paths((source/(name+'.svg')).read_text()))+'))')
@@ -56,10 +60,20 @@ internal enum class TablerIcon(val paths: List<String>) {
 notice=ROOT/'THIRD_PARTY_NOTICES.md'
 if notice.exists() and 'Tabler Icons' not in notice.read_text():
     notice.write_text(notice.read_text()+f'\n## Tabler Icons\n\nVersion 3.49.0, commit `{PIN}`. MIT License. Vendored sources and complete license: `third_party/tabler/`. Kotlin paths are mechanically converted, not substitutes.\n')
-for name,file in [('plus','ic_befuck_add.xml'),('download','ic_befuck_download.xml')]:
+for name,file in [('plus','ic_befuck_add.xml')]:
     ps=paths((source/(name+'.svg')).read_text())
     vector='<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">\n'
     for p in ps:
         vector+='    <path android:pathData='+json.dumps(p)+' android:fillColor="@android:color/transparent" android:strokeColor="#FFFFFFFF" android:strokeWidth="2" android:strokeLineCap="round" android:strokeLineJoin="round" />\n'
+    (ROOT/'app/src/main/res/drawable'/file).write_text(vector+'</vector>\n')
+for _, local_name, file in FILLED_DRAWABLES:
+    ps=paths((source/local_name).read_text())
+    vector='<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">\n'
+    vector+='    <group android:translateY="0.7">\n'
+    for p in ps:
+        vector+='        <path android:pathData='+json.dumps(p)+' android:fillColor="#40000000" android:strokeColor="#33000000" android:strokeWidth="1.2" android:strokeLineJoin="round" />\n'
+    vector+='    </group>\n'
+    for p in ps:
+        vector+='    <path android:pathData='+json.dumps(p)+' android:fillColor="#FFFFFFFF" />\n'
     (ROOT/'app/src/main/res/drawable'/file).write_text(vector+'</vector>\n')
 print(f'Generated {len(entries)} pinned Tabler icons')

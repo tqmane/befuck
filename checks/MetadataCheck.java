@@ -35,6 +35,7 @@ public final class MetadataCheck {
         check3991Mapping();
         check31000Mapping();
         check31011Mapping();
+        check31020Mapping();
         checkSmsRequestPayload();
         checkSmsCompatibility();
         checkTextFieldFocusMapping();
@@ -450,6 +451,52 @@ public final class MetadataCheck {
         assert mapping.resolveNativeAdComposable(absent) == null;
     }
 
+    private static void check31020Mapping() throws Exception {
+        var mapping = KnownMappings.find("3.102.0", 3606719L);
+        assert mapping != null;
+        assert KnownMappings.find("3.102.0", 3606720L) == null;
+        assert KnownMappings.find("3.101.1", 3606719L) == null;
+        assert KnownMappings.find("3.102.1", 3606719L) == null;
+        assert KnownMappings.find(null, 3606719L) == null;
+        for (var role : HostClass.values()) {
+            // The retired MemoryV2 DTO and old detail-card action remain absent from this APK.
+            if (role != HostClass.GridCardAction && role != HostClass.FeedPostRemoteModel)
+                assert !mapping.className(role).isBlank() : role;
+        }
+        for (var role : HostMethod.values()) assert !mapping.methodName(role).isBlank() : role;
+        assert mapping.getMediaFlipBranch() == 4;
+        assert mapping.getGridClickBranch() == 13;
+        assert mapping.getGridCardBlurArgument() == 13;
+        assert mapping.getHomeFeedPostFieldCount() == 14;
+        assert mapping.className(HostClass.HomeFeedPost).equals("td8");
+        assert mapping.className(HostClass.BlurredPostState).equals("qd8");
+        assert mapping.className(HostClass.RegularPostState).equals("rd8");
+        assert mapping.className(HostClass.PostViewState).equals("sd8");
+        assert mapping.getRequiresRuntimeRecovery();
+        assert mapping.getLifecycleBindings().size() == 11;
+        assert mapping.getHostPairIpProgram() != null
+                && mapping.getHostPairIpProgram().getStringPools().size() == 32;
+        assert mapping.getSigningCertificateSha256() != null;
+        var absent = new ClassLoader(null) {};
+        assert mapping.feedPostBlurSwitchInvoke(absent) == null;
+        assert mapping.resolvePullDownGridCardComposable(absent) == null;
+        assert mapping.resolvePullDownGridMediaComposable(absent) == null;
+        assert mapping.postMapSymbols(absent) == null;
+        var selector = mapping.resolveFeedAdSelector(MetadataCheck.class.getClassLoader());
+        assert selector != null : "3.102.0 ad selector mapping missing";
+        assert selector.getDeclaringClass() == e88.class && selector.getName().equals("d");
+        assert selector.getReturnType() == op.class && selector.getParameterTypes()[0] == qq.class;
+        assert selector.invoke(new e88(), new qq()) instanceof op;
+        assert mapping.resolveFeedAdSelector(absent) == null;
+        var ad = mapping.resolveNativeAdComposable(MetadataCheck.class.getClassLoader());
+        assert ad != null : "3.102.0 native Compose ad mapping missing";
+        assert ad.getDeclaringClass() == b10.class && ad.getName().equals("a");
+        assert ad.getParameterCount() == 12 && ad.getReturnType() == Void.TYPE;
+        assert ad.getParameterTypes()[0] == mbf.class;
+        assert ad.getParameterTypes()[6] == androidx.compose.ui.Modifier.class;
+        assert mapping.resolveNativeAdComposable(absent) == null;
+    }
+
     private static void checkRepackagedLicenseCompatibility() throws Exception {
         var loader = MetadataCheck.class.getClassLoader();
         assert LEGACY.repackagedLicenseCheck(loader) == null : "Never alter original 3.97.0 license behavior";
@@ -542,6 +589,21 @@ class n0f {}
 interface jc9 {}
 class x00 {
     public static void a(n0f state, jc9 action1, jc9 action2, jc9 action3, jc9 action4, jc9 action5,
+                         androidx.compose.ui.Modifier modifier, androidx.compose.ui.graphics.Shape shape,
+                         androidx.compose.runtime.internal.ComposableLambdaImpl content,
+                         androidx.compose.runtime.Composer composer, int flags, int flags2) {
+        throw new AssertionError("Resolving a renderer must not execute it");
+    }
+}
+
+// 3.102.0 ad selector returns op for qq placement; b10 renders mbf ad cards.
+class e88 { public op d(qq placement) { return new op(); } }
+class qq {}
+class op {}
+class mbf {}
+interface bm9 {}
+class b10 {
+    public static void a(mbf state, bm9 action1, bm9 action2, bm9 action3, bm9 action4, bm9 action5,
                          androidx.compose.ui.Modifier modifier, androidx.compose.ui.graphics.Shape shape,
                          androidx.compose.runtime.internal.ComposableLambdaImpl content,
                          androidx.compose.runtime.Composer composer, int flags, int flags2) {

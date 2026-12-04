@@ -52,6 +52,9 @@ internal object FeedDownloadOverlay {
             setBackgroundColor(Color.TRANSPARENT)
             clipChildren = false
             clipToPadding = false
+            isClickable = false
+            isFocusable = false
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             elevation = ExpressiveUi.dp(context, 64).toFloat()
             translationZ = ExpressiveUi.dp(context, 64).toFloat()
             addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
@@ -64,11 +67,11 @@ internal object FeedDownloadOverlay {
             })
         }
         val button = createDownloadButton(context, resources, post)
-        val size = ExpressiveUi.dp(context, 48)
+        val size = ExpressiveUi.dp(context, 39)
         overlay.addView(
             button,
-            FrameLayout.LayoutParams(size, size, Gravity.TOP or Gravity.END).apply {
-                topMargin = ExpressiveUi.dp(context, 8)
+            FrameLayout.LayoutParams(size, size, Gravity.BOTTOM or Gravity.END).apply {
+                bottomMargin = ExpressiveUi.dp(context, 143)
                 marginEnd = ExpressiveUi.dp(context, 8)
             },
         )
@@ -87,12 +90,17 @@ internal object FeedDownloadOverlay {
         if (activity.isFinishing || activity.isDestroyed) return null
         val binding = BeFuckGalleryUi.DetailDownloadBinding(activity, post)
         detailDownloadBindings[activity] = binding
-        mainThread.post {
+        fun attach(attempt: Int) {
             if (binding.disposed || detailDownloadBindings[activity] !== binding || activity.isFinishing || activity.isDestroyed) {
-                return@post
+                return
             }
-            val root = activity.window?.decorView as? ViewGroup ?: return@post
-            if (HomeFeedEntryOverlay.isHomeFeed(activity, root)) return@post
+            val root = activity.window?.decorView as? ViewGroup ?: return
+            if (HomeFeedEntryOverlay.isHomeFeed(activity, root)) {
+                if (attempt < 12) {
+                    mainThread.postDelayed({ attach(attempt + 1) }, 150L)
+                }
+                return
+            }
             val overlay = detailDownloadOverlays[activity] ?: FrameLayout(activity).apply {
                 setBackgroundColor(Color.TRANSPARENT)
                 clipChildren = false
@@ -103,18 +111,20 @@ internal object FeedDownloadOverlay {
                 elevation = ExpressiveUi.dp(activity, 64).toFloat()
                 translationZ = ExpressiveUi.dp(activity, 64).toFloat()
             }.also { detailDownloadOverlays[activity] = it }
+            val size = ExpressiveUi.dp(activity, 44)
+            val params = FrameLayout.LayoutParams(size, size, Gravity.TOP or Gravity.END).apply {
+                topMargin = HomeFeedEntryOverlay.headerLogoTop(activity, size)
+                marginEnd = ExpressiveUi.dp(activity, 102)
+            }
             val button = overlay.getChildAt(0) as? ImageButton
             if (button == null) {
-                val size = ExpressiveUi.dp(activity, 48)
                 overlay.addView(
-                    createDownloadButton(activity, resources, post),
-                    FrameLayout.LayoutParams(size, size, Gravity.TOP or Gravity.END).apply {
-                        topMargin = ExpressiveUi.dp(activity, 128)
-                        marginEnd = ExpressiveUi.dp(activity, 8)
-                    },
+                    createDownloadButton(activity, resources, post, iconPaddingDp = 10),
+                    params,
                 )
             } else {
                 button.tag = InlineFeedDownloadTarget(post)
+                button.layoutParams = params
             }
             if (overlay.parent !== root) {
                 (overlay.parent as? ViewGroup)?.removeView(overlay)
@@ -123,6 +133,7 @@ internal object FeedDownloadOverlay {
             overlay.bringToFront()
             android.util.Log.i("BeFuck/UI", "Detail download bound to post=${post.postId}")
         }
+        mainThread.post { attach(0) }
         return binding
     }
 
@@ -150,23 +161,24 @@ internal object FeedDownloadOverlay {
         context: Context,
         resources: Resources,
         post: FeedPostMedia,
+        iconPaddingDp: Int = 6,
     ): ImageButton = ImageButton(context).apply {
         tag = InlineFeedDownloadTarget(post)
         contentDescription = resources.getString(R.string.befuck_feed_download_description)
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
         setImageDrawable(resources.getDrawable(R.drawable.ic_befuck_download, context.theme))
-        imageTintList = ColorStateList.valueOf(Color.WHITE)
-        scaleType = ImageView.ScaleType.CENTER
-        setPadding(0, 0, 0, 0)
+        scaleType = ImageView.ScaleType.FIT_CENTER
+        val iconPadding = ExpressiveUi.dp(context, iconPaddingDp)
+        setPadding(iconPadding, iconPadding, iconPadding, iconPadding)
         background = RippleDrawable(
             ColorStateList.valueOf(0x55FFFFFF),
+            null,
             GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(0xB3000000.toInt())
+                setColor(Color.WHITE)
             },
-            null,
         )
-        elevation = ExpressiveUi.dp(context, 8).toFloat()
+        elevation = 0f
         setOnClickListener {
             val target = tag as? InlineFeedDownloadTarget ?: return@setOnClickListener
             val latestPost = FeedPostMediaCache.get(target.post.postId) ?: target.post

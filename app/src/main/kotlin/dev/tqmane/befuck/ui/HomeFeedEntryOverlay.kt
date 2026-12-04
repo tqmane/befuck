@@ -289,7 +289,7 @@ internal object HomeFeedEntryOverlay {
         return if (id == 0) 0 else activity.resources.getDimensionPixelSize(id)
     }
 
-    private fun headerLogoTop(activity: Activity, buttonSize: Int): Int {
+    internal fun headerLogoTop(activity: Activity, buttonSize: Int): Int {
         val decor = activity.window?.decorView
         val statusInset = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             decor?.rootWindowInsets?.getInsets(WindowInsets.Type.statusBars())?.top
