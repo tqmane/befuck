@@ -12,9 +12,9 @@ Supported BeReal versions: **3.97.0 (3597523)** / **3.97.1 (3599414)** / **3.98.
 | :---: | :---: | :---: |
 | <img src="artwork/screenshots/01_unblur_download.png" width="220" alt="Unblur and Download" /> | <img src="artwork/screenshots/02_gallery_post.png" width="220" alt="Gallery Posting" /> | <img src="artwork/screenshots/03_location_picker.png" width="220" alt="Select Location" /> |
 
-| Posted Result (Time & Location Spoof) | Save RealMojis |
-| :---: | :---: |
-| <img src="artwork/screenshots/04_posted_result.png" width="220" alt="Posted Result" /> | <img src="artwork/screenshots/05_save_realmoji.png" width="220" alt="Save RealMojis" /> |
+| Saved Posts | Save RealMojis | Settings & Sync |
+| :---: | :---: | :---: |
+| <img src="artwork/screenshots/04_saved_posts.png" width="220" alt="Saved Posts" /> | <img src="artwork/screenshots/05_save_realmoji.png" width="220" alt="Save RealMojis" /> | <img src="artwork/screenshots/06_settings.png" width="220" alt="Settings and Sync" /> |
 
 ## Features
 

@@ -12,9 +12,9 @@ BeRealの機能を拡張するXposedモジュールです。
 | :---: | :---: | :---: |
 | <img src="artwork/screenshots/01_unblur_download.png" width="220" alt="ぼかし解除と保存" /> | <img src="artwork/screenshots/02_gallery_post.png" width="220" alt="ギャラリーから投稿" /> | <img src="artwork/screenshots/03_location_picker.png" width="220" alt="位置情報の選択" /> |
 
-| 投稿完了（時間・位置偽装） | RealMojiの保存 |
-| :---: | :---: |
-| <img src="artwork/screenshots/04_posted_result.png" width="220" alt="投稿結果" /> | <img src="artwork/screenshots/05_save_realmoji.png" width="220" alt="RealMoji保存" /> |
+| 保存した投稿 | RealMojiの保存 | 設定・バックグラウンド同期 |
+| :---: | :---: | :---: |
+| <img src="artwork/screenshots/04_saved_posts.png" width="220" alt="保存した投稿" /> | <img src="artwork/screenshots/05_save_realmoji.png" width="220" alt="RealMojiの保存" /> | <img src="artwork/screenshots/06_settings.png" width="220" alt="設定・バックグラウンド同期" /> |
 
 ## 主な機能
 

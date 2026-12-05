@@ -12,9 +12,9 @@ BeReal 的 Xposed 功能增强模块。
 | :---: | :---: | :---: |
 | <img src="artwork/screenshots/01_unblur_download.png" width="220" alt="去除模糊与保存" /> | <img src="artwork/screenshots/02_gallery_post.png" width="220" alt="相册发布" /> | <img src="artwork/screenshots/03_location_picker.png" width="220" alt="位置选择" /> |
 
-| 发布效果（时间与位置伪装） | 保存 RealMoji |
-| :---: | :---: |
-| <img src="artwork/screenshots/04_posted_result.png" width="220" alt="发布效果" /> | <img src="artwork/screenshots/05_save_realmoji.png" width="220" alt="保存 RealMoji" /> |
+| 已保存帖子 | 保存 RealMoji | 设置与后台同步 |
+| :---: | :---: | :---: |
+| <img src="artwork/screenshots/04_saved_posts.png" width="220" alt="已保存帖子" /> | <img src="artwork/screenshots/05_save_realmoji.png" width="220" alt="保存 RealMoji" /> | <img src="artwork/screenshots/06_settings.png" width="220" alt="设置与后台同步" /> |
 
 ## 主要功能
 

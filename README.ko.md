@@ -12,9 +12,9 @@ BeReal의 기능을 확장하는 Xposed 모듈입니다.
 | :---: | :---: | :---: |
 | <img src="artwork/screenshots/01_unblur_download.png" width="220" alt="흐림 해제 및 저장" /> | <img src="artwork/screenshots/02_gallery_post.png" width="220" alt="갤러리 게시" /> | <img src="artwork/screenshots/03_location_picker.png" width="220" alt="위치 선택" /> |
 
-| 게시 완료 (시간 및 위치 위조) | RealMoji 저장 |
-| :---: | :---: |
-| <img src="artwork/screenshots/04_posted_result.png" width="220" alt="게시 결과" /> | <img src="artwork/screenshots/05_save_realmoji.png" width="220" alt="RealMoji 저장" /> |
+| 저장한 게시물 | RealMoji 저장 | 설정 및 백그라운드 동기화 |
+| :---: | :---: | :---: |
+| <img src="artwork/screenshots/04_saved_posts.png" width="220" alt="저장한 게시물" /> | <img src="artwork/screenshots/05_save_realmoji.png" width="220" alt="RealMoji 저장" /> | <img src="artwork/screenshots/06_settings.png" width="220" alt="설정 및 백그라운드 동기화" /> |
 
 ## 주요 기능
 
