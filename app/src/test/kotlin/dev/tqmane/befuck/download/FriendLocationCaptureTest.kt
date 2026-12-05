@@ -26,16 +26,21 @@ class FriendLocationCaptureTest {
         val width: Int = 640, val height: Int = 480)
     private class Media(val a: Content = Content())
     private class Placeholder(val postId: String, val isFriend: Boolean, val latitude: Double, val longitude: Double)
+    private class ObfuscatedFailure(val a: Throwable)
     private class TypeToken(val type: Class<*>)
     private class MapUseCase {
         val calls = java.util.concurrent.atomic.AtomicInteger()
+        val callsById = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger>()
         var failing = false
         var suspending = false
         var returningNull = false
+        var customResult: ((String, Int, kotlin.coroutines.Continuation<Any?>) -> Any?)? = null
         val started = java.util.concurrent.CountDownLatch(1)
         var pending: kotlin.coroutines.Continuation<Any?>? = null
         fun fetch(id: String, continuation: kotlin.coroutines.Continuation<Any?>): Any? {
             calls.incrementAndGet()
+            val attempt = callsById.computeIfAbsent(id) { java.util.concurrent.atomic.AtomicInteger() }.incrementAndGet()
+            customResult?.let { return it(id, attempt, continuation) }
             check(!failing) { "Synthetic fetch failure" }
             if (suspending) {
                 pending = continuation
@@ -526,5 +531,198 @@ class FriendLocationCaptureTest {
         } finally {
             ref.set(previous)
         }
+    }
+
+    @Test fun transientNullPrefetchWithCoreLocationRetriesAfterDbCommitWhileNoLocationDoesNot() {
+        val retrySucceeded = java.util.concurrent.CountDownLatch(1)
+        val useCase = MapUseCase().apply {
+            customResult = { id, attempt, _ ->
+                if (id == "has-core-point" && attempt >= 2) {
+                    retrySucceeded.countDown()
+                    Placeholder(id, true, 35.68, 139.76)
+                } else {
+                    null
+                }
+            }
+        }
+        configurePrefetch(useCase)
+        scope = select("transient-null-${UUID.randomUUID()}")
+
+        val withPoint = Post("has-core-point", Owner("friend-a", status = Relationship.Unknown), Point(11.11, 22.22))
+        val withoutPoint = Post("no-core-point", Owner("friend-b", status = Relationship.Unknown), null)
+        for (p in listOf(withPoint, withoutPoint)) {
+            FeedPostMediaCache.captureCorePostModel(p, locationSymbols)
+            FeedPostMediaCache.captureCorePost(p, null)
+        }
+
+        assertTrue(retrySucceeded.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        drainPrefetch()
+        assertEquals(PostLocation(35.68, 139.76, false), FeedPostMediaCache.get(withPoint.a)!!.location)
+        assertNull(FeedPostMediaCache.get(withoutPoint.a)!!.location)
+        assertEquals(2, useCase.callsById[withPoint.a]?.get())
+        assertEquals(1, useCase.callsById[withoutPoint.a]?.get())
+
+        // Without a CorePost location field, a clean null must remain permanently consumed.
+        FeedPostMediaCache.retryMissingLocations()
+        drainPrefetch()
+        assertEquals(1, useCase.callsById[withoutPoint.a]?.get())
+        assertNull(FeedPostMediaCache.get(withoutPoint.a)!!.location)
+    }
+
+    @Test fun obfuscatedKotlinFailureWrapperTriggersPrefetchRetry() {
+        val useCase = MapUseCase().apply {
+            customResult = { id, attempt, _ ->
+                if (attempt == 1) ObfuscatedFailure(RuntimeException("Synthetic R8 failure"))
+                else Placeholder(id, true, 35.68, 139.76)
+            }
+        }
+        configurePrefetch(useCase)
+        scope = select("obfuscated-failure-${UUID.randomUUID()}")
+
+        val post = Post("r8-failure-post", Owner("friend-r8", status = Relationship.Unknown), Point(12.34, 56.78))
+        FeedPostMediaCache.captureCorePostModel(post, locationSymbols)
+        FeedPostMediaCache.captureCorePost(post, null)
+        drainPrefetch()
+        assertEquals(1, useCase.callsById[post.a]?.get())
+        assertNull(FeedPostMediaCache.get(post.a)!!.location)
+
+        FeedPostMediaCache.retryMissingLocations()
+        drainPrefetch()
+        assertEquals(2, useCase.callsById[post.a]?.get())
+        assertEquals(PostLocation(35.68, 139.76, false), FeedPostMediaCache.get(post.a)!!.location)
+    }
+
+    @Test fun earlyCorePostBeforeAccountResolutionSurvivesScopeTransitionAndPrefetches() {
+        val useCase = MapUseCase()
+        configurePrefetch(useCase)
+        ArchiveAccounts.invalidate()
+        val unverifiedScope = ArchiveAccounts.snapshot()
+        assertNull(unverifiedScope.uid)
+
+        val earlyPost = Post("early-before-login", Owner("friend-early", status = Relationship.Unknown), Point(12.34, 56.78))
+        FeedPostMediaCache.captureCorePostModel(earlyPost, locationSymbols)
+        FeedPostMediaCache.captureCorePost(earlyPost, symbols)
+        assertEquals(0, useCase.calls.get())
+        assertNull(FeedPostMediaCache.get(earlyPost.a)!!.location)
+
+        ArchiveAccounts.accept(unverifiedScope.generation, "early-viewer-${UUID.randomUUID()}")
+        scope = ArchiveAccounts.snapshot()
+        drainPrefetch()
+        assertEquals(1, useCase.callsById[earlyPost.a]?.get())
+        assertEquals(PostLocation(35.68, 139.76, false), FeedPostMediaCache.get(earlyPost.a)!!.location)
+    }
+
+    @Test fun transientNullRetryIsBoundedWhenHostNeverProducesPlaceholder() {
+        val allAttemptsDone = java.util.concurrent.CountDownLatch(4)
+        val useCase = MapUseCase().apply {
+            customResult = { _, _, _ ->
+                allAttemptsDone.countDown()
+                null
+            }
+        }
+        configurePrefetch(useCase)
+        scope = select("bounded-null-${UUID.randomUUID()}")
+
+        val post = Post("always-null-with-point", Owner("friend-bounded", status = Relationship.Unknown), Point(12.34, 56.78))
+        FeedPostMediaCache.captureCorePostModel(post, locationSymbols)
+        FeedPostMediaCache.captureCorePost(post, null)
+
+        assertTrue(allAttemptsDone.await(10, java.util.concurrent.TimeUnit.SECONDS))
+        drainPrefetch()
+        assertEquals(4, useCase.callsById[post.a]?.get())
+        assertNull(FeedPostMediaCache.get(post.a)!!.location)
+
+        FeedPostMediaCache.retryMissingLocations()
+        drainPrefetch()
+        assertEquals(4, useCase.callsById[post.a]?.get())
+    }
+
+    @Test fun visibleFeedNullPrefetchRetriesOnceCorePostWithLocationArrives() {
+        val useCase = MapUseCase().apply {
+            customResult = { id, attempt, _ ->
+                if (id == "late-core-location" && attempt >= 2) {
+                    Placeholder(id, true, 35.68, 139.76)
+                } else {
+                    null
+                }
+            }
+        }
+        configurePrefetch(useCase)
+        scope = select("late-core-${UUID.randomUUID()}")
+
+        val initialWithoutPoint = Post("late-core-location", Owner("friend-late", status = Relationship.Unknown), null)
+        val alwaysWithoutPoint = Post("still-no-location", Owner("friend-none", status = Relationship.Unknown), null)
+        for (p in listOf(initialWithoutPoint, alwaysWithoutPoint)) {
+            FeedPostMediaCache.captureCorePostModel(p, locationSymbols)
+            FeedPostMediaCache.captureCorePost(p, null)
+        }
+        drainPrefetch()
+        assertEquals(1, useCase.callsById[initialWithoutPoint.a]?.get())
+        assertEquals(1, useCase.callsById[alwaysWithoutPoint.a]?.get())
+        assertNull(FeedPostMediaCache.get(initialWithoutPoint.a)!!.location)
+        assertNull(FeedPostMediaCache.get(alwaysWithoutPoint.a)!!.location)
+
+        // Repeating a location-less CorePost must not trigger infinite prefetch retries.
+        val repeatWithoutPoint = Post("still-no-location", Owner("friend-none", status = Relationship.Unknown), null)
+        FeedPostMediaCache.captureCorePostModel(repeatWithoutPoint, locationSymbols)
+        FeedPostMediaCache.captureCorePost(repeatWithoutPoint, symbols)
+        drainPrefetch()
+        assertEquals(1, useCase.callsById[alwaysWithoutPoint.a]?.get())
+
+        // Once a CorePost with a host location field arrives, prefetch must be unlocked and succeed.
+        val updatedWithPoint = Post("late-core-location", Owner("friend-late", status = Relationship.Unknown), Point(12.34, 56.78))
+        FeedPostMediaCache.captureCorePostModel(updatedWithPoint, locationSymbols)
+        FeedPostMediaCache.captureCorePost(updatedWithPoint, symbols)
+        drainPrefetch()
+        assertEquals(2, useCase.callsById[initialWithoutPoint.a]?.get())
+        assertEquals(PostLocation(35.68, 139.76, false), FeedPostMediaCache.get(initialWithoutPoint.a)!!.location)
+    }
+
+    @Test fun corePostWithLocationPrefetchesAheadOfLocationlessBacklog() {
+        val callOrder = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val firstStarted = java.util.concurrent.CountDownLatch(1)
+        var firstContinuation: kotlin.coroutines.Continuation<Any?>? = null
+        val useCase = MapUseCase().apply {
+            customResult = { id, _, continuation ->
+                callOrder.add(id)
+                if (id == "blocker-post") {
+                    firstContinuation = continuation
+                    firstStarted.countDown()
+                    kotlin.coroutines.intrinsics.COROUTINE_SUSPENDED
+                } else if (id == "prioritized-located-post") {
+                    Placeholder(id, true, 35.68, 139.76)
+                } else {
+                    null
+                }
+            }
+        }
+        configurePrefetch(useCase)
+        scope = select("priority-queue-${UUID.randomUUID()}")
+
+        val blocker = Post("blocker-post", Owner("friend-0", status = Relationship.Unknown), null)
+        FeedPostMediaCache.captureCorePostModel(blocker, locationSymbols)
+        FeedPostMediaCache.captureCorePost(blocker, symbols)
+        assertTrue(firstStarted.await(5, java.util.concurrent.TimeUnit.SECONDS))
+
+        try {
+            val backlog = listOf(
+                Post("no-loc-1", Owner("friend-1", status = Relationship.Unknown), null),
+                Post("no-loc-2", Owner("friend-2", status = Relationship.Unknown), null),
+                Post("no-loc-3", Owner("friend-3", status = Relationship.Unknown), null),
+            )
+            for (post in backlog) {
+                FeedPostMediaCache.captureCorePostModel(post, locationSymbols)
+                FeedPostMediaCache.captureCorePost(post, symbols)
+            }
+            val located = Post("prioritized-located-post", Owner("friend-loc", status = Relationship.Unknown), Point(12.34, 56.78))
+            FeedPostMediaCache.captureCorePostModel(located, locationSymbols)
+            FeedPostMediaCache.captureCorePost(located, symbols)
+        } finally {
+            firstContinuation!!.resumeWith(Result.success(null))
+            drainPrefetch()
+        }
+
+        assertEquals(listOf("blocker-post", "prioritized-located-post", "no-loc-1", "no-loc-2", "no-loc-3"), callOrder)
+        assertEquals(PostLocation(35.68, 139.76, false), FeedPostMediaCache.get("prioritized-located-post")!!.location)
     }
 }

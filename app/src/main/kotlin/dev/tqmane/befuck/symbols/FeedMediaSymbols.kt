@@ -93,6 +93,11 @@ class CorePostLocationSymbols internal constructor(
         coreClass.isInstance(model) && (nativeFriendStatus?.get(owner.get(model)) as? Enum<*>)?.name == "Accepted"
     }.getOrDefault(false)
 
+    /** Presence-only check; does not read or expose any coordinate value. */
+    fun hasLocationFieldValue(model: Any?): Boolean = runCatching {
+        model != null && coreClass.isInstance(model) && point.get(model) != null
+    }.getOrDefault(false)
+
     /** Pre-graph prefetch may ask the host MapUseCase unless the host marks a non-friend state. */
     internal fun allowsHostMapPrefetch(model: Any): Boolean = runCatching {
         if (!coreClass.isInstance(model)) return@runCatching false
