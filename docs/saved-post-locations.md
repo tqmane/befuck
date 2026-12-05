@@ -32,6 +32,17 @@ Capture keeps the post ID, account scope and coordinate together. If the account
 
 A post in the normal feed might not carry location data until the host app requests it when preparing the map. BeFuck observes feed models and background prefetch results where available, but cannot fabricate missing coordinates. Opening a post or its map allows the host to fetch the location, which BeFuck can then observe and save.
 
+## Background prefetch invariants and regression checklist
+
+When updating host mappings or modifying the background location pipeline, preserve these invariants so automatic location capture works without opening a map:
+
+- **Pre-DB-commit `null` retry**: Host `CorePost` construction can precede Room `PostEntity` persistence. When `CorePostLocationSymbols.hasLocationFieldValue(model)` is true (presence-only check without reading coordinates) and the host map use case returns `null`, `FeedPostMediaCache` / `MapLocationPrefetcher` must schedule bounded backoff retries (`400ms`, `1200ms`, `2500ms`) instead of permanently locking `prefetchAttempted`. When `hasLocationFieldValue` is false, a clean `null` remains consumed once.
+- **Unlocking `prefetchAttempted` on location arrival**: If `PostDataUiModel` or an earlier location-less `CorePost` consumed the initial prefetch attempt with `null`, a later `CorePost` for the same post whose `hasLocationFieldValue` transitions from false/unknown to true must clear `prefetchAttempted` and `transientNullAttempts` so prefetch runs again. Repeated location-less models must not re-unlock infinite retries.
+- **Pre-account-resolution handoff**: Retain up to 200 bounded host `CorePost` models across the first proven `uid == null -> uid != null` (`generation + 1`) transition in `reconcileScopeLocked()`, replaying both cached media and existing archive-backed posts that still lack a saved location. Real account switches and auth invalidations must continue to evict all cached state and pending models.
+- **Priority queueing and overflow recovery**: `MapLocationPrefetcher` uses a bounded priority queue (`MAX_QUEUE = 64`) that runs posts with `hasLocationFieldValue == true` ahead of location-less feed backlog. One successful located-post prefetch triggers the host's complete Friends SQL query, immediately unlocking cached friend posts via replay. Queue overflows must trigger `retryMissingLocations()` once capacity frees up.
+- **R8-obfuscated coroutine failure detection**: `unwrapKotlinFailure` must recognize both `kotlin.Result$Failure` and obfuscated single-`Throwable`-field wrappers so coroutine failures clear `prefetchAttempted` and remain retryable.
+- **Device verification caveat**: On a device whose current feed posts already have saved locations in the local archive DB, `maybePrefetchLocation` intentionally skips them (`post.location != null`). Verify changes with unit tests (`FriendLocationCaptureTest`) plus either fresh unlocated posts or a read-only check of the host map use case and Friends graph observation without mutating user data.
+
 ## Daily saved-post map
 
 Open **Saved posts**, select a calendar day and choose **Show this day on map**. The map uses that device-local posting date and the current author filter. Its immutable snapshot includes all matching posts with locations, independently of the timeline's 40-post page size. The entry and screen report how many posts have saved locations and how many do not.
@@ -63,9 +74,11 @@ Backup format 2 includes saved locations and their observation times. Older sche
 In BeReal 3.98.0, coordinates are saved when valid coordinates and account/friendship permissions are present (missing values are never converted to zero). The map replacement reads the host's displayed marker.
 
 - [Location capture and account scope](../app/src/main/kotlin/dev/tqmane/befuck/download/FeedPostMediaCache.kt)
+- [Background map location prefetcher](../app/src/main/kotlin/dev/tqmane/befuck/download/MapLocationPrefetcher.kt)
 - [Resolved CorePost and placeholder readers](../app/src/main/kotlin/dev/tqmane/befuck/symbols/FeedMediaSymbols.kt)
 - [Complete native Friends query observer](../app/src/main/kotlin/dev/tqmane/befuck/symbols/FriendGraphSymbols.kt)
 - [Validated location value](../app/src/main/kotlin/dev/tqmane/befuck/download/PostLocation.kt)
 - [Image metadata writer](../app/src/main/kotlin/dev/tqmane/befuck/download/PostMediaMetadata.kt)
 - [Daily map and selection](../app/src/main/kotlin/dev/tqmane/befuck/ui/SavedPostsMapScreen.kt)
 - [Archive representation and merge](../app/src/main/kotlin/dev/tqmane/befuck/archive/ArchiveRecord.kt)
+- [Location capture and prefetch regression tests](../app/src/test/kotlin/dev/tqmane/befuck/download/FriendLocationCaptureTest.kt)

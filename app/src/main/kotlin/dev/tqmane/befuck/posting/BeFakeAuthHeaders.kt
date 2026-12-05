@@ -37,6 +37,9 @@ object BeFakeAuthHeaders {
             updated[canonical] = value
             if (headers.compareAndSet(current, Collections.unmodifiableMap(updated))) {
                 if (canonical == "Authorization" && current[canonical] != null && current[canonical] != value) {
+                    runCatching {
+                        android.util.Log.i("BeFuck/Auth", "BeReal Authorization header changed on host; invalidated archive account scope")
+                    }
                     dev.tqmane.befuck.archive.ArchiveAccounts.invalidate()
                 }
                 return
