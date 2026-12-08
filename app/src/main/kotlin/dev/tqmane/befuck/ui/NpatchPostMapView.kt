@@ -63,7 +63,7 @@ object NpatchPostMap {
                 symbols.requestLocationPermissionInvocation(display, arguments)
             })
         }, { (it as NpatchPostMapView).dispose() }, symbols.modifierForInvocation(arguments))
-        return null // bfg.c is a void Composable.
+        return null // The host sheet post-map renderer is a void Composable.
     }
 
     private fun captureDisplayedLocation(snapshot: PostMapSnapshot) {

@@ -518,7 +518,7 @@ object FeedPostMediaCache {
     fun get(postId: String): FeedPostMedia? = withCache { cache.get(postId) }
         ?: runCatching { ArchiveRepository.get(ArchiveAccounts.snapshot().uid.orEmpty(), postId) }.getOrNull()
 
-    /** Field mapping checked against the 3.97.0 CorePost constructor, including database-loaded posts. */
+    /** Field mapping checked against the host CorePost constructor, including database-loaded posts. */
     @JvmStatic
     @JvmOverloads
     fun captureCorePost(model: Any?, symbols: FeedMediaSymbols? = null) {

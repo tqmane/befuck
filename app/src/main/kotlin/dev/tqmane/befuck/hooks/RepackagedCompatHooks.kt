@@ -78,8 +78,7 @@ internal class RepackagedCompatHooks(private val host: HookHost) {
             val metaData = installed.metaData ?: return
             if (!metaData.containsKey("npatch") && !metaData.containsKey("lspatch")) return
 
-            // 3.97.0 has a different protected VMRunner/startup sequence. Keep its
-            // existing recovery path unmodified; it does not apply to 3.97.1.
+            // Hosts with protected VMRunner startup recovery use their mapped startup checks.
             if (mappings.requiresRuntimeRecovery) {
                 installSigningInfoCompatibility(context, mappings, metaData)
                 for (check in mappings.repackagedStartupChecks(loader)) {
@@ -96,8 +95,8 @@ internal class RepackagedCompatHooks(private val host: HookHost) {
                 }
             }
 
-            // NPatch changes install provenance, so only its 3.97.1 host skips the
-            // PairIP startup check; ordinary Play installs retain the original flow.
+            // NPatch changes install provenance, so only mappings that declare a
+            // repackaged license check skip it; ordinary Play installs retain the original flow.
             val licenseCheck = if (metaData.containsKey("npatch")) mappings.repackagedLicenseCheck(loader) else null
             if (licenseCheck != null) {
                 host.hook(licenseCheck)
@@ -112,7 +111,7 @@ internal class RepackagedCompatHooks(private val host: HookHost) {
                             chain.proceed()
                         }
                     }
-                host.info("Installed NPatch startup compatibility for BeReal 3.97.1")
+                host.info("Installed NPatch startup compatibility for BeReal ${mappings.versionName}")
             }
         } catch (failure: Throwable) {
             host.error("Could not install repackaged application startup compatibility", failure)

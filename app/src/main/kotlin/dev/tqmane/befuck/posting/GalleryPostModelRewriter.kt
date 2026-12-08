@@ -87,7 +87,7 @@ object GalleryPostModelRewriter {
         args[16] = emptyList<Any>()
         args[17] = ArrayList<Any>()
         // Gallery imports have no live camera orientation. Native media-gallery video
-        // posts leave cameraFacingSide unset, matching rrk's n1c path in 3.97.0.
+        // posts leave cameraFacingSide unset, matching the host gallery-import path.
         args[18] = null
         args[19] = UUID.randomUUID().toString()
         args[20] = listOf(back, front).filter { it.isVideo }

@@ -61,7 +61,7 @@ data class VideoEdit(val startMs: Long, val endMs: Long, val crop: CropRegion) {
 
     companion object {
         const val MAX_DURATION_MS = 30_000L
-        // BeReal 3.97.1 DualVideo constructs CameraVideoUiModel(height=1440, width=1080).
+        // Host DualVideo constructs CameraVideoUiModel(height=1440, width=1080).
         const val ASPECT_RATIO = 3f / 4f
 
         @JvmStatic fun initial(durationMs: Long): VideoEdit {

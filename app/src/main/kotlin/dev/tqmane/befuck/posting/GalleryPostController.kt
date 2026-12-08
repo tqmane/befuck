@@ -356,7 +356,7 @@ object GalleryPostController {
     private fun processLifecycleOwner(classLoader: ClassLoader): Any {
         val lifecycleOwner = Class.forName("androidx.lifecycle.LifecycleOwner", false, classLoader)
         val processType = Class.forName("androidx.lifecycle.ProcessLifecycleOwner", false, classLoader)
-        // BeReal 3.98.0 R8-inlines the companion accessor but retains a static singleton field.
+        // R8 inlines the companion accessor on newer hosts while retaining a static singleton field.
         val singleton = processType.declaredFields.singleOrNull { field ->
             Modifier.isStatic(field.modifiers) && processType.isAssignableFrom(field.type)
         } ?: error("ProcessLifecycleOwner singleton unavailable")

@@ -16,8 +16,8 @@ import java.util.function.Consumer
 /**
  * Opt-in feed URL/metadata synchronization in the target's WorkManager process.
  *
- * The separate LSPosed APK cannot register a Worker in BeReal's manifest. BeReal
- * 3.98.0 also does not expose unique periodic WorkManager enqueue after R8.
+ * The separate LSPosed APK cannot register a Worker in BeReal's manifest, and
+ * R8-minified host builds do not expose unique periodic WorkManager enqueue.
  * Instead we schedule a uniquely named *one-time* DiagnosticsWorker and hook
  * only jobs carrying our private input marker. Each run schedules its successor
  * for three hours later, with alternating unique names to avoid KEEP of RUNNING work.
