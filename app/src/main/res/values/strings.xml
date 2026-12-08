@@ -22,7 +22,7 @@
     <string name="befuck_caption_hint">Add a caption</string>
     <string name="befuck_download_recent">Saved posts</string>
     <string name="befuck_download_title">Saved posts</string>
-    <string name="befuck_download_no_posts">No saved posts yet. Return to Home and scroll the feed first.</string>
+    <string name="befuck_download_no_posts">No saved posts yet. Return to Home to load the feed first.</string>
     <string name="befuck_download_cached_count">%1$d saved post(s)</string>
     <string name="befuck_download_post">Post %1$s</string>
     <string name="befuck_download_my_post">My post %1$s</string>

@@ -366,6 +366,9 @@ object GalleryPostController {
         return owner
     }
 
+    internal fun processCoroutineContext(classLoader: ClassLoader): Any =
+        coroutineContext(lifecycleScope(processLifecycleOwner(classLoader), classLoader))
+
     private fun coroutineContext(scope: Any): Any {
         val methods = HostReflection.allMethods(scope.javaClass)
         val getters = methods.filter { method ->
@@ -437,7 +440,7 @@ object GalleryPostController {
 
     private fun isCoroutineSuspended(value: Any?): Boolean = value?.toString() == "COROUTINE_SUSPENDED"
 
-    private fun findCoroutineFailure(value: Any?): Throwable? {
+    internal fun findCoroutineFailure(value: Any?): Throwable? {
         if (value == null) return null
         val seen = Collections.newSetFromMap(IdentityHashMap<Any, Boolean>())
         val pending = ArrayDeque<Pair<Any, Int>>()

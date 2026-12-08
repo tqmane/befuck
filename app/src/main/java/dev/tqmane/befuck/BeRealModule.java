@@ -12,6 +12,7 @@ import java.lang.reflect.Method;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import dev.tqmane.befuck.download.ProactiveFeedSync;
 import dev.tqmane.befuck.hooks.AdSuppressionHooks;
 import dev.tqmane.befuck.hooks.AuthHooks;
 import dev.tqmane.befuck.hooks.FeedMediaHooks;
@@ -22,6 +23,8 @@ import dev.tqmane.befuck.hooks.RepackagedCompatHooks;
 import dev.tqmane.befuck.hooks.RuntimeRecoveryHooks;
 import dev.tqmane.befuck.runtime.RuntimeKnowledge;
 import dev.tqmane.befuck.symbols.BeRealSymbolResolver;
+import dev.tqmane.befuck.symbols.FeedSyncSymbolResolver;
+import dev.tqmane.befuck.symbols.FeedSyncSymbols;
 import dev.tqmane.befuck.symbols.HostMappings;
 import dev.tqmane.befuck.symbols.KnownMappings;
 import dev.tqmane.befuck.symbols.ResolvedSymbols;
@@ -132,14 +135,23 @@ public final class BeRealModule extends XposedModule {
         }
 
         repackaged.installPostMap(context, classLoader, versionName, versionCode);
-        installRuntimeHooks(classLoader, mappings, host.getResolvedSymbols());
+        ResolvedSymbols resolved = host.getResolvedSymbols();
+        FeedSyncSymbols feedSyncSymbols = FeedSyncSymbolResolver.resolve(
+                context, classLoader, getModuleApplicationInfo(), versionName, versionCode, host::info);
+        ProactiveFeedSync.configure(
+                context, classLoader, feedSyncSymbols, resolved != null ? resolved.getFeedMediaSymbols() : null);
+        installRuntimeHooks(classLoader, mappings, resolved, feedSyncSymbols);
         if (mappings == null) {
             host.info("No version mapping; DexKit-capable hooks and the BeFuck entry remain available: "
                     + versionName + " (" + versionCode + ")");
         }
     }
 
-    private void installRuntimeHooks(ClassLoader classLoader, HostMappings mappings, ResolvedSymbols symbols) {
+    private void installRuntimeHooks(
+            ClassLoader classLoader,
+            HostMappings mappings,
+            ResolvedSymbols symbols,
+            FeedSyncSymbols feedSyncSymbols) {
         if (mappings != null) {
             for (Map.Entry<Field, String> repair : mappings.runtimeStringRepairs(classLoader).entrySet()) {
                 Field field = repair.getKey();
@@ -158,6 +170,7 @@ public final class BeRealModule extends XposedModule {
         auth.installBeFakeAuthHeaderCapture(classLoader);
         feedMedia.installComposeInjectionScope(classLoader);
         feedMedia.installFeedMediaCaptureAndUnblur(classLoader, symbols);
+        feedMedia.installProactiveFeedSyncHook(classLoader, feedSyncSymbols);
         galleryAndUpload.installDailyFeedSync(classLoader, symbols);
         feedMedia.installHomeGridPostTileUnblurHook(classLoader, symbols);
         feedMedia.installFeedOptionsCanBlurHooks(classLoader, symbols);

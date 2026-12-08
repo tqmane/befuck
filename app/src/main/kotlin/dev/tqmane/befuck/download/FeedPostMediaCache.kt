@@ -540,11 +540,18 @@ object FeedPostMediaCache {
             val ownerUid = field(owner, "uid") as? String
             val moment = field(model, "c")
             val primaryModel = field(model, "d")
+            val secondaryModel = field(model, "e")
+            val btsClassName = KnownMappings.current().className(HostClass.BtsMedia)
+            val btsMedia = when {
+                primaryModel?.javaClass?.simpleName == btsClassName -> media(primaryModel, bts = true)
+                secondaryModel?.javaClass?.simpleName == btsClassName -> media(secondaryModel, bts = true)
+                else -> null
+            }
             val captured = FeedPostMedia(id, field(model, "t")?.toString(), field(model, "k") as? String,
-                media(primaryModel), media(field(model, "e")), null, System.currentTimeMillis(),
+                media(primaryModel), media(secondaryModel), null, System.currentTimeMillis(),
                 (field(owner, "userName") as? String)?.takeIf { it.isNotBlank() } ?: ownerUid?.let(currentUsernames::get),
                 field(model, "u")?.toString(),
-                if (primaryModel?.javaClass?.simpleName == KnownMappings.current().className(HostClass.BtsMedia)) media(primaryModel, bts = true) else null, ownerUid,
+                btsMedia, ownerUid,
                 moment?.let { field(it, "a") as? String }, field(model, "o") as? Boolean)
             if (captured.primary == null && captured.secondary == null) return
             withCache {

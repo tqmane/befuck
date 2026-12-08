@@ -23,6 +23,7 @@ abstract class HostMappings(val versionName: String, val versionCode: Long) {
     open val mediaOrientationArgument: Int = 9
     open val homeFeedPostFieldCount: Int = 15
     open fun postMapSymbols(loader: ClassLoader): PostMapSymbols? = null
+    open fun feedSyncSymbols(loader: ClassLoader): FeedSyncSymbols? = null
 
     open fun realMojiMenuClick(loader: ClassLoader): Method =
         type(HostClass.RealMojiViewModel, loader).getDeclaredMethod("G", type(HostClass.RealMojiMenuAction, loader))
@@ -380,7 +381,7 @@ abstract class HostMappings(val versionName: String, val versionCode: Long) {
         return generateSequence(type) { it.superclass }.any { it.name in adViewClassNames }
     }
 
-    fun sponsoredFeedFields(loader: ClassLoader): List<Field> {
+    open fun sponsoredFeedFields(loader: ClassLoader): List<Field> {
         val owner = Class.forName(className(HostClass.PostFeedState), false, loader)
         // e = sponsoredUiModel; h = realSponsoredPostUiState. The latter can be
         // absent before the sponsored card finishes loading; e already marks it.

@@ -6,9 +6,11 @@ import dev.tqmane.befuck.archive.ArchiveAccounts
 import dev.tqmane.befuck.download.FeedPostMedia
 import dev.tqmane.befuck.download.FeedPostMediaCache
 import dev.tqmane.befuck.download.MapLocationPrefetcher
+import dev.tqmane.befuck.download.ProactiveFeedSync
 import dev.tqmane.befuck.posting.GalleryPostController
 import dev.tqmane.befuck.runtime.ComposeHookScope
 import dev.tqmane.befuck.symbols.FeedMediaSymbols
+import dev.tqmane.befuck.symbols.FeedSyncSymbols
 import dev.tqmane.befuck.symbols.HostClass
 import dev.tqmane.befuck.symbols.KnownMappings
 import dev.tqmane.befuck.symbols.PostMapSymbolResolver
@@ -116,6 +118,31 @@ internal class FeedMediaHooks(private val host: HookHost) {
         installFeedCardHook(classLoader, media)
         installPostDeserializerHook(media)
         installRenderedMediaHooks(classLoader, symbols, media)
+    }
+
+    fun installProactiveFeedSyncHook(classLoader: ClassLoader, feedSync: FeedSyncSymbols?) {
+        val updateMethod = feedSync?.stateHolderUpdateMethod
+        if (updateMethod == null) {
+            host.info("[FeedSync] Foreground home-feed observation hook unavailable; proactive open sync disabled")
+            return
+        }
+        try {
+            host.hook(updateMethod)
+                .setPriority(XposedInterface.PRIORITY_LOWEST)
+                .setExceptionMode(XposedInterface.ExceptionMode.PASSTHROUGH)
+                .intercept { chain ->
+                    val result = chain.proceed()
+                    val feed = chain.args.getOrNull(0)
+                    val appContext = host.applicationContext
+                    if (appContext != null && feed != null) {
+                        ProactiveFeedSync.onHomeFeedObserved(appContext, classLoader, feed)
+                    }
+                    result
+                }
+            host.info("Hooked host Feed V2 state holder for proactive open-time post hydration")
+        } catch (failure: Throwable) {
+            host.error("Could not install proactive open-time feed sync hook", failure)
+        }
     }
 
     private fun installFriendLocationCapture(media: FeedMediaSymbols) {

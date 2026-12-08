@@ -5,7 +5,7 @@ import android.util.Log
 import dev.tqmane.befuck.archive.ArchiveAccounts
 import dev.tqmane.befuck.archive.ArchiveRepository
 import dev.tqmane.befuck.download.FeedPostMediaCache
-import dev.tqmane.befuck.posting.GalleryPostController
+import dev.tqmane.befuck.download.ProactiveFeedSync
 import dev.tqmane.befuck.symbols.ResolvedSymbols
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -152,11 +152,11 @@ internal object DailySync {
             if (!enabled(app) || scope.uid.isNullOrEmpty() || scope != ArchiveAccounts.snapshot()) return failure("account_unavailable")
             val feedLatch = CountDownLatch(1)
             var feedLoaded = false
-            GalleryPostController.refreshHomeFeedInBackground(app, symbols.versionName, Consumer { loaded ->
+            ProactiveFeedSync.syncInBackground(app, symbols, scope, Consumer { loaded ->
                 feedLoaded = loaded
                 feedLatch.countDown()
             })
-            if (!feedLatch.await(100, TimeUnit.SECONDS)) return failure("feed_timeout")
+            if (!feedLatch.await(120, TimeUnit.SECONDS)) return failure("feed_timeout")
             if (!feedLoaded || scope != ArchiveAccounts.snapshot()) return failure("feed_unavailable")
 
             // Host deserializer hooks enqueue SQLite writes asynchronously.

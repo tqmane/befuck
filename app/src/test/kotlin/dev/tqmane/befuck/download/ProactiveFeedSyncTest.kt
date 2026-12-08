@@ -1,0 +1,311 @@
+package dev.tqmane.befuck.download
+
+import dev.tqmane.befuck.archive.ArchiveAccounts
+import dev.tqmane.befuck.symbols.FeedSyncSymbols
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
+class ProactiveFeedSyncTest {
+    private enum class FakeFeedItemType { Post, DirectDeal }
+    private enum class FakeHydrationSize { Small, Full }
+    private enum class FakeHomeFeedTrigger { FirstCall, Polling, HardRefresh }
+
+    private class FakeFeedItem(
+        @JvmField val a: String,
+        @JvmField val b: FakeFeedItemType,
+        @JvmField val c: Boolean,
+    )
+
+    private class FakeHomeFeed(
+        @JvmField val a: List<FakeFeedItem>,
+    )
+
+    private class FakePostId(@JvmField val a: String)
+    private interface FakeFlow
+    private interface FakeContinuation
+    private class FakeBridge(@JvmField var r: Int)
+    private class FakeResultSuccess(@JvmField val a: Any?)
+    private class FakeResultFailure(@JvmField val a: Any?)
+    private class FakeUseCase {
+        fun fetchHomeFeed(trigger: FakeHomeFeedTrigger, cont: FakeContinuation): Any? = FakeResultSuccess(Unit)
+        fun getContent(force: Boolean): FakeFlow = object : FakeFlow {}
+        fun fetchPosts(ids: List<Any>, size: FakeHydrationSize, cont: FakeContinuation): Any? = FakeResultSuccess(Unit)
+        fun getCorePost(id: String, light: Boolean, cont: FakeContinuation): Any? = null
+        companion object {
+            @JvmStatic fun flowFirst(flow: FakeFlow, cont: FakeContinuation): Any? = null
+        }
+    }
+    private class FakeStateHolder(
+        @JvmField val a: FakeUseCase,
+        @JvmField val b: FakeUseCase,
+    )
+
+    private fun fakeSymbols(): FeedSyncSymbols = FeedSyncSymbols(
+        stateHolderClass = FakeStateHolder::class.java,
+        stateHolderUpdateMethod = null,
+        fetchHomeFeedField = FakeStateHolder::class.java.getDeclaredField("a"),
+        fetchHomeFeedMethod = FakeUseCase::class.java.getDeclaredMethod("fetchHomeFeed", FakeHomeFeedTrigger::class.java, FakeContinuation::class.java),
+        hardRefreshTrigger = FakeHomeFeedTrigger.HardRefresh,
+        getHomeFeedContentField = FakeStateHolder::class.java.getDeclaredField("b"),
+        getHomeFeedContentMethod = FakeUseCase::class.java.getDeclaredMethod("getContent", Boolean::class.javaPrimitiveType),
+        homeFeedContentClass = FakeHomeFeed::class.java,
+        itemsIdsField = FakeHomeFeed::class.java.getDeclaredField("a"),
+        feedItemClass = FakeFeedItem::class.java,
+        itemIdField = FakeFeedItem::class.java.getDeclaredField("a"),
+        itemTypeField = FakeFeedItem::class.java.getDeclaredField("b"),
+        itemSponsoredField = FakeFeedItem::class.java.getDeclaredField("c"),
+        fetchPostsUseCaseClass = FakeUseCase::class.java,
+        fetchPostsMethod = FakeUseCase::class.java.getDeclaredMethod("fetchPosts", List::class.java, FakeHydrationSize::class.java, FakeContinuation::class.java),
+        postIdConstructor = FakePostId::class.java.getDeclaredConstructor(String::class.java),
+        fullHydrationSize = FakeHydrationSize.Full,
+        getCorePostByIdClass = FakeUseCase::class.java,
+        getCorePostByIdMethod = FakeUseCase::class.java.getDeclaredMethod("getCorePost", String::class.java, Boolean::class.javaPrimitiveType, FakeContinuation::class.java),
+        flowClass = FakeFlow::class.java,
+        flowFirstMethod = FakeUseCase::class.java.getDeclaredMethod("flowFirst", FakeFlow::class.java, FakeContinuation::class.java),
+        continuationInterface = FakeContinuation::class.java,
+        coroutineBridgeClass = FakeBridge::class.java,
+        coroutineBridgeStateField = FakeBridge::class.java.getDeclaredField("r"),
+        resultSuccessClass = FakeResultSuccess::class.java,
+        resultFailureClass = FakeResultFailure::class.java,
+    )
+
+    private class RecordingGateway(
+        var remoteFeedOk: Boolean = true,
+        var feed: Any? = "feed",
+        var postIds: List<String> = emptyList(),
+        var hydrateOk: Boolean = true,
+        val readyInCache: MutableSet<String> = linkedSetOf(),
+        val roomPosts: MutableMap<String, Any> = linkedMapOf(),
+        var onStep: ((String) -> Unit)? = null,
+    ) : ProactiveFeedSync.Gateway {
+        val events = mutableListOf<String>()
+        val hydratedBatches = mutableListOf<List<String>>()
+        val roomReadIds = mutableListOf<String>()
+        val observedIds = mutableListOf<String>()
+
+        override fun fetchRemoteHomeFeed(): Boolean {
+            events += "fetchRemote"
+            onStep?.invoke("fetchRemote")
+            return remoteFeedOk
+        }
+
+        override fun readHomeFeed(): Any? {
+            events += "readFeed"
+            onStep?.invoke("readFeed")
+            return feed
+        }
+
+        override fun extractPostIds(homeFeed: Any?): List<String> = postIds
+
+        override fun hydratePosts(postIds: List<String>): Boolean {
+            events += "hydrate:${postIds.joinToString(",")}"
+            hydratedBatches += postIds
+            onStep?.invoke("hydrate")
+            return hydrateOk
+        }
+
+        override fun readCorePostFromRoom(postId: String): Any? {
+            events += "room:$postId"
+            roomReadIds += postId
+            onStep?.invoke("room:$postId")
+            return roomPosts[postId]
+        }
+
+        override fun observeCorePostIfNeeded(postId: String, corePost: Any?) {
+            observedIds += postId
+            readyInCache += postId
+        }
+
+        override fun isPostReadyInCache(postId: String): Boolean = postId in readyInCache
+    }
+
+    @Test fun extractPostIdsFiltersAdsSponsoredDraftsBlanksAndDuplicates() {
+        val symbols = fakeSymbols()
+        val feed = FakeHomeFeed(
+            listOf(
+                FakeFeedItem("post-1", FakeFeedItemType.Post, false),
+                FakeFeedItem("ad-1", FakeFeedItemType.DirectDeal, false),
+                FakeFeedItem("sponsored-1", FakeFeedItemType.Post, true),
+                FakeFeedItem("berealLocal-draft", FakeFeedItemType.Post, false),
+                FakeFeedItem("   ", FakeFeedItemType.Post, false),
+                FakeFeedItem("post-2", FakeFeedItemType.Post, false),
+                FakeFeedItem("post-1", FakeFeedItemType.Post, false),
+            ),
+        )
+        assertEquals(listOf("post-1", "post-2"), symbols.extractPostIds(feed))
+        assertTrue(symbols.extractPostIds(null).isEmpty())
+        assertTrue(symbols.extractPostIds("wrong-type").isEmpty())
+        assertFalse(symbols.isFailureResult(FakeResultSuccess(Unit)))
+        assertTrue(symbols.isFailureResult(FakeResultFailure("network")))
+        assertTrue(symbols.isFailureResult(IllegalStateException("boom")))
+    }
+
+    @Test fun foregroundSyncHydratesAllFriendsWithoutScrollingAndDeduplicatesWithinCooldown() {
+        var now = 1_000L
+        val scope = ArchiveAccounts.Scope("viewer-1", 1L)
+        val coordinator = ProactiveFeedSync.Coordinator(
+            clock = { now },
+            scopeProvider = { scope },
+            sleepBetweenReads = {},
+        )
+        val gateway = RecordingGateway(
+            postIds = listOf("post-1", "post-2", "post-3"),
+            roomPosts = linkedMapOf("post-1" to Any(), "post-2" to Any(), "post-3" to Any()),
+        )
+
+        val first = coordinator.execute(
+            gateway = gateway,
+            trigger = "feed_observed",
+            fetchRemoteFeed = false,
+            forceHydrate = false,
+            preloadedFeed = "preloaded",
+        )
+        assertTrue(first.success)
+        assertEquals(3, first.feedPostCount)
+        assertEquals(3, first.hydratedCount)
+        assertEquals(3, first.roomReadCount)
+        assertFalse("Foreground observed feed should not trigger remote hard refresh", "fetchRemote" in gateway.events)
+        assertEquals(listOf(listOf("post-1", "post-2", "post-3")), gateway.hydratedBatches)
+        assertEquals(listOf("post-1", "post-2", "post-3"), gateway.roomReadIds)
+
+        // Second emission arrives 10s later with 1 newly added friend post.
+        now += 10_000L
+        gateway.postIds = listOf("post-1", "post-2", "post-3", "post-4")
+        gateway.roomPosts["post-4"] = Any()
+        gateway.hydratedBatches.clear()
+        gateway.roomReadIds.clear()
+
+        val second = coordinator.execute(
+            gateway = gateway,
+            trigger = "feed_observed",
+            fetchRemoteFeed = false,
+            forceHydrate = false,
+            preloadedFeed = "preloaded-2",
+        )
+        assertTrue(second.success)
+        assertEquals(4, second.feedPostCount)
+        assertEquals(1, second.hydratedCount)
+        assertEquals(1, second.roomReadCount)
+        assertEquals(listOf(listOf("post-4")), gateway.hydratedBatches)
+        assertEquals(listOf("post-4"), gateway.roomReadIds)
+    }
+
+    @Test fun backgroundDailySyncRefreshesRemoteFeedAndForcesHydrationAndRoomReads() {
+        var now = 1_000L
+        val scope = ArchiveAccounts.Scope("viewer-1", 2L)
+        val coordinator = ProactiveFeedSync.Coordinator(
+            clock = { now },
+            scopeProvider = { scope },
+            sleepBetweenReads = {},
+        )
+        val gateway = RecordingGateway(
+            postIds = listOf("post-a", "post-b"),
+            roomPosts = linkedMapOf("post-a" to Any(), "post-b" to Any()),
+        )
+
+        // Pre-warm foreground cooldown for post-a.
+        assertTrue(
+            coordinator.execute(
+                gateway = gateway,
+                trigger = "feed_observed",
+                fetchRemoteFeed = false,
+                forceHydrate = false,
+                preloadedFeed = "preloaded",
+            ).success,
+        )
+        gateway.events.clear()
+        gateway.hydratedBatches.clear()
+        gateway.roomReadIds.clear()
+
+        // Background sync must still fetch remote feed, hydrate all IDs, and read all Room CorePosts.
+        now += 5_000L
+        val bg = coordinator.execute(
+            gateway = gateway,
+            trigger = "daily_sync",
+            fetchRemoteFeed = true,
+            forceHydrate = true,
+            requiredScope = scope,
+        )
+        assertTrue(bg.success)
+        assertEquals(2, bg.feedPostCount)
+        assertEquals(2, bg.hydratedCount)
+        assertEquals(2, bg.roomReadCount)
+        assertEquals(
+            listOf("fetchRemote", "readFeed", "hydrate:post-a,post-b", "room:post-a", "room:post-b"),
+            gateway.events,
+        )
+    }
+
+    @Test fun backgroundSyncFailsClosedWhenRemoteRefreshFailsOrAccountChanges() {
+        var currentScope = ArchiveAccounts.Scope("viewer-1", 3L)
+        val coordinator = ProactiveFeedSync.Coordinator(
+            clock = { 10_000L },
+            scopeProvider = { currentScope },
+            sleepBetweenReads = {},
+        )
+        val failedRemote = RecordingGateway(remoteFeedOk = false, postIds = listOf("post-1"))
+        val remoteOutcome = coordinator.execute(
+            gateway = failedRemote,
+            trigger = "daily_sync",
+            fetchRemoteFeed = true,
+            forceHydrate = true,
+            requiredScope = currentScope,
+        )
+        assertFalse(remoteOutcome.success)
+        assertEquals("remote_feed_failed", remoteOutcome.reason)
+        assertTrue(failedRemote.hydratedBatches.isEmpty())
+
+        // Account switch mid-sync during hydration must abort before Room reads.
+        val switchingGateway = RecordingGateway(
+            postIds = listOf("post-1", "post-2"),
+            roomPosts = linkedMapOf("post-1" to Any(), "post-2" to Any()),
+            onStep = { step ->
+                if (step == "hydrate") {
+                    currentScope = ArchiveAccounts.Scope("viewer-2", 4L)
+                }
+            },
+        )
+        val switchedOutcome = coordinator.execute(
+            gateway = switchingGateway,
+            trigger = "daily_sync",
+            fetchRemoteFeed = true,
+            forceHydrate = true,
+            requiredScope = ArchiveAccounts.Scope("viewer-1", 3L),
+        )
+        assertFalse(switchedOutcome.success)
+        assertEquals("account_changed", switchedOutcome.reason)
+        assertTrue(switchingGateway.roomReadIds.isEmpty())
+    }
+
+    @Test fun preAccountForegroundPostsAreTrackedForPostAccountRoomCatchup() {
+        var scope = ArchiveAccounts.Scope(null, 0L)
+        val coordinator = ProactiveFeedSync.Coordinator(
+            clock = { 1_000L },
+            scopeProvider = { scope },
+            sleepBetweenReads = {},
+        )
+        val gateway = RecordingGateway(
+            postIds = listOf("post-early-1", "post-early-2"),
+            roomPosts = linkedMapOf("post-early-1" to Any(), "post-early-2" to Any()),
+        )
+        val early = coordinator.execute(
+            gateway = gateway,
+            trigger = "feed_observed",
+            fetchRemoteFeed = false,
+            forceHydrate = false,
+            preloadedFeed = "early-feed",
+        )
+        assertTrue(early.success)
+
+        // First proven login transitions null -> viewer-1 (gen + 1).
+        scope = ArchiveAccounts.Scope("viewer-1", 1L)
+        val pending = coordinator.consumePreAccountPostIds(scope)
+        assertEquals(listOf("post-early-1", "post-early-2"), pending)
+        assertTrue(coordinator.consumePreAccountPostIds(scope).isEmpty())
+    }
+}
