@@ -1,6 +1,9 @@
 package dev.tqmane.befuck.download
 
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.pm.ApplicationInfo
+import dev.tqmane.befuck.BuildConfig
 import dev.tqmane.befuck.archive.ArchiveAccounts
 import dev.tqmane.befuck.symbols.FeedSyncSymbolResolver
 import dev.tqmane.befuck.symbols.FeedSyncSymbols
@@ -8,6 +11,7 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.io.File
 
@@ -505,29 +509,38 @@ class ProactiveFeedSyncTest {
     }
 
     @Test fun feedSyncSymbolResolverIdentityStaysConsistentWhenBackgroundPassesNullModule() {
-        val hostApk = File.createTempFile("befuck-host-", ".apk").apply {
-            writeBytes(byteArrayOf(1, 2, 3, 4))
-            deleteOnExit()
+        val hostContext: Context = object : ContextWrapper(RuntimeEnvironment.getApplication()) {
+            override fun getPackageName(): String = "com.bereal.ft"
         }
-        val moduleApk = File.createTempFile("befuck-mod-", ".apk").apply {
+        val moduleApkA = File.createTempFile("befuck-mod-a-", ".apk").apply {
             writeBytes(byteArrayOf(5, 6, 7, 8))
             deleteOnExit()
         }
-        val hostInfo = ApplicationInfo().apply {
-            packageName = "com.bereal.ft"
-            sourceDir = hostApk.absolutePath
+        val moduleApkB = File.createTempFile("befuck-mod-b-", ".apk").apply {
+            writeBytes(byteArrayOf(5, 6, 7, 8, 9, 10))
+            setLastModified(moduleApkA.lastModified() + 30_000L)
+            deleteOnExit()
         }
-        val moduleInfo = ApplicationInfo().apply {
-            packageName = "dev.tqmane.befuck"
-            sourceDir = moduleApk.absolutePath
+        val moduleInfoA = ApplicationInfo().apply {
+            packageName = BuildConfig.APPLICATION_ID
+            sourceDir = moduleApkA.absolutePath
+        }
+        val moduleInfoB = ApplicationInfo().apply {
+            packageName = BuildConfig.APPLICATION_ID
+            sourceDir = moduleApkB.absolutePath
         }
 
         FeedSyncSymbolResolver.resetForTesting()
         try {
-            val startupIdentity = FeedSyncSymbolResolver.resolveIdentity(hostInfo, moduleInfo, "3.103.0", 3607763L)
+            val startupIdentity = FeedSyncSymbolResolver.resolveIdentity(hostContext, moduleInfoA, "3.103.0", 3607763L)
             FeedSyncSymbolResolver.clearCache()
-            val backgroundIdentity = FeedSyncSymbolResolver.resolveIdentity(hostInfo, null, "3.103.0", 3607763L)
+            val backgroundIdentity = FeedSyncSymbolResolver.resolveIdentity(hostContext, null, "3.103.0", 3607763L)
             assertEquals(startupIdentity, backgroundIdentity)
+
+            // Even after full reset or APK path/size/mtime change, the semantic identity stays identical.
+            FeedSyncSymbolResolver.resetForTesting()
+            assertEquals(startupIdentity, FeedSyncSymbolResolver.resolveIdentity(hostContext, null, "3.103.0", 3607763L))
+            assertEquals(startupIdentity, FeedSyncSymbolResolver.resolveIdentity(hostContext, moduleInfoB, "3.103.0", 3607763L))
         } finally {
             FeedSyncSymbolResolver.resetForTesting()
         }

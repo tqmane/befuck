@@ -3,6 +3,7 @@ package dev.tqmane.befuck.symbols
 import android.content.pm.ApplicationInfo
 import android.util.Log
 import dev.tqmane.befuck.runtime.RuntimeKnowledge
+import dev.tqmane.befuck.runtime.RuntimeSymbolCache
 import org.json.JSONObject
 import org.luckypray.dexkit.DexKitBridge
 import org.luckypray.dexkit.query.FindClass
@@ -17,7 +18,6 @@ import org.luckypray.dexkit.query.matchers.MethodsMatcher
 import org.luckypray.dexkit.result.ClassData
 import org.luckypray.dexkit.result.FieldData
 import org.luckypray.dexkit.result.MethodData
-import java.io.File
 import java.util.ArrayList
 import java.lang.reflect.Constructor
 import java.lang.reflect.Field
@@ -63,15 +63,11 @@ object BeRealSymbolResolver {
         versionCode: Long,
         logger: Consumer<String>,
     ): ResolvedSymbols {
-        val apk = File(applicationInfo.sourceDir)
-        val identity = listOf(
-            applicationInfo.packageName,
-            versionCode.toString(),
-            versionName ?: "unknown",
-            apk.absolutePath,
-            apk.length().toString(),
-            apk.lastModified().toString(),
-        ).joinToString("|")
+        val identity = RuntimeSymbolCache.hostIdentity(
+            hostPackage = applicationInfo.packageName,
+            hostVersionName = versionName,
+            hostVersionCode = versionCode,
+        )
         val mapping = KnownMappings.find(versionName, versionCode)
         // PairIP and early bootstrap ClassLoaders may see the DEX bytes yet be
         // unable to load the actual obfuscated host classes. Their failed scans
@@ -82,7 +78,7 @@ object BeRealSymbolResolver {
         if (!validHostLoader) emit(logger,
             "[SymbolResolver] Host CorePost absent from this ClassLoader; results will not be cached or persisted")
         if (validHostLoader) results[identity]?.let {
-            emit(logger, "[SymbolResolver] Cache hit package=${applicationInfo.packageName} version=$versionName identity=${apk.name}")
+            emit(logger, "[SymbolResolver] Cache hit package=${applicationInfo.packageName} version=$versionName identity=$identity")
             return it
         }
 
@@ -129,7 +125,7 @@ object BeRealSymbolResolver {
             var bridge: DexKitBridge? = null
 
             try {
-                bridge = openDexKit(apk.absolutePath)
+                bridge = openDexKit(applicationInfo.sourceDir)
                 bridge.setThreadNum(2)
                 dexKitAvailable = true
                 emit(logger, "[SymbolResolver] Opened ${bridge.getDexNum()} dex files for version=$versionName")

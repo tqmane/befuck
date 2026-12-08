@@ -145,7 +145,7 @@ object FeedSyncSymbolResolver {
     }
 
     internal fun resolveIdentity(
-        hostInfo: ApplicationInfo,
+        host: Context,
         module: ApplicationInfo?,
         versionName: String?,
         versionCode: Long,
@@ -153,12 +153,7 @@ object FeedSyncSymbolResolver {
         if (module != null) {
             lastModuleInfo = module
         }
-        val effectiveModule = module ?: lastModuleInfo
-        return if (effectiveModule != null) {
-            RuntimeSymbolCache.identity(hostInfo, effectiveModule, versionName, versionCode)
-        } else {
-            "${hostInfo.packageName}|$versionName|$versionCode"
-        }
+        return RuntimeSymbolCache.identity(host, module ?: lastModuleInfo, versionName, versionCode)
     }
 
     @JvmStatic
@@ -172,7 +167,7 @@ object FeedSyncSymbolResolver {
         logger: Consumer<String>,
     ): FeedSyncSymbols? {
         val app = host.applicationContext ?: host
-        val identity = resolveIdentity(app.applicationInfo, module, versionName, versionCode)
+        val identity = resolveIdentity(app, module, versionName, versionCode)
         cachedSymbols?.takeIf { it.first == identity }?.let { return it.second }
 
         KnownMappings.find(versionName, versionCode)?.feedSyncSymbols(loader)?.let { known ->

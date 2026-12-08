@@ -52,7 +52,7 @@ object PostMapSymbolResolver {
             return it
         }
         val settings = host.getSharedPreferences("befuck_runtime", Context.MODE_PRIVATE)
-        val identity = RuntimeSymbolCache.identity(host.applicationInfo, module, versionName, versionCode)
+        val identity = RuntimeSymbolCache.identity(host, module, versionName, versionCode)
         val cached = settings.getString(CACHE_KEY, null)
         // Clear-resolution removes all reader:* keys. The shared force_scan flag
         // belongs to the general resolver and can stay set on an unknown host.

@@ -50,7 +50,7 @@ object RuntimeKnowledge {
         versionCode = code
         val settings = host.getSharedPreferences("befuck_runtime", Context.MODE_PRIVATE)
         prefs = settings
-        if (RuntimeSymbolCache.invalidateIfChanged(settings, RuntimeSymbolCache.identity(host.applicationInfo, module, name, code))) {
+        if (RuntimeSymbolCache.invalidateIfChanged(settings, RuntimeSymbolCache.identity(host, module, name, code))) {
             BeRealSymbolResolver.clearCache()
             FeedSyncSymbolResolver.clearCache()
             Log.i(TAG, "Invalidated symbol signatures after an application update")
