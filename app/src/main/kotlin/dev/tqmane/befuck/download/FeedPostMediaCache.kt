@@ -60,8 +60,13 @@ object FeedPostMediaCache {
     private val loggedFriendGraph = AtomicBoolean(false)
     private val loggedCoreWithLocation = AtomicBoolean(false)
     private val TRANSIENT_NULL_RETRY_DELAYS_MILLIS = longArrayOf(400L, 1200L, 2500L)
+    private data class PendingFriendSnapshot(
+        val unresolvedGeneration: Long,
+        val queryToken: Long,
+        val friendUids: Set<String>,
+    )
     private var appliedFriendQueryToken = -1L
-    private val pendingFriendSnapshots = LruCache<String, Pair<Long, Set<String>>>(8)
+    private val pendingFriendSnapshots = LruCache<String, PendingFriendSnapshot>(8)
     // Weak-only CorePosts were being collected before account resolution.
     // Retain at most 200 unmodified host models, not copied coordinates, until
     // the host author and viewer scope are verified. Account switches evict them.
@@ -119,6 +124,7 @@ object FeedPostMediaCache {
         remoteLocationSources.evictAll()
         verifiedOwners.evictAll()
         verifiedFriendUids = emptySet()
+        pendingFriendSnapshots.evictAll()
         prefetchAttempted.evictAll()
         transientNullAttempts.evictAll()
         appliedFriendQueryToken = -1L
@@ -133,35 +139,38 @@ object FeedPostMediaCache {
         if (previous.uid == null && next.uid != null && next.generation == previous.generation + 1L) {
             cacheEpoch = next.generation
             val pendingFriends = pendingFriendSnapshots.remove(next.uid)
-            if (pendingFriends != null) {
-                captureFriendUids(next, pendingFriends.first, pendingFriends.second)
+            pendingFriendSnapshots.evictAll()
+            if (pendingFriends != null && pendingFriends.unresolvedGeneration == previous.generation) {
+                captureFriendUids(next, pendingFriends.queryToken, pendingFriends.friendUids)
             }
             // First proven login of this process: carry media/host models already
             // decoded before the account became available into the right account.
-            val pendingMedia = cache.snapshot().values.toList()
+            val pendingMedia = cache.snapshot().values.sortedByDescending { hasCoreLocationLocked(it.postId) }
             pendingMedia.forEach { storePost(it, next) }
-            coreLocationSources.snapshot().forEach { (id, source) ->
-                if (cache.get(id) != null) return@forEach
-                val (_, ownerUid) = source.symbols.identity(source.model)?.takeIf { it.first == id } ?: return@forEach
-                val existing = runCatching { ArchiveRepository.get(next.uid, id) }.getOrNull() ?: return@forEach
-                if ((existing.primary != null || existing.secondary != null || existing.bts != null) &&
-                    (existing.ownerUid == null || existing.ownerUid == ownerUid)) {
-                    storePost(
-                        FeedPostMedia(
-                            id, null, null, null, null,
-                            capturedAtMillis = System.currentTimeMillis(),
-                            ownerUid = ownerUid,
-                            location = source.symbols.snapshot(
-                                source.model,
-                                next.uid,
-                                verifiedFriendUids,
-                                allowNativeAccepted = appliedFriendQueryToken < 0L,
+            coreLocationSources.snapshot().entries
+                .sortedByDescending { it.value.symbols.hasLocationFieldValue(it.value.model) }
+                .forEach { (id, source) ->
+                    if (cache.get(id) != null) return@forEach
+                    val (_, ownerUid) = source.symbols.identity(source.model)?.takeIf { it.first == id } ?: return@forEach
+                    val existing = runCatching { ArchiveRepository.get(next.uid, id) }.getOrNull() ?: return@forEach
+                    if ((existing.primary != null || existing.secondary != null || existing.bts != null) &&
+                        (existing.ownerUid == null || existing.ownerUid == ownerUid)) {
+                        storePost(
+                            FeedPostMedia(
+                                id, null, null, null, null,
+                                capturedAtMillis = System.currentTimeMillis(),
+                                ownerUid = ownerUid,
+                                location = source.symbols.snapshot(
+                                    source.model,
+                                    next.uid,
+                                    verifiedFriendUids,
+                                    allowNativeAccepted = appliedFriendQueryToken < 0L,
+                                ),
                             ),
-                        ),
-                        next,
-                    )
+                            next,
+                        )
+                    }
                 }
-            }
         } else {
             evictAllLocked(next.generation)
         }
@@ -232,9 +241,12 @@ object FeedPostMediaCache {
         maybePrefetchLocation(post.postId, scope)
     }
 
+    private fun hasCoreLocationLocked(postId: String): Boolean =
+        coreLocationSources.get(postId)?.let { it.symbols.hasLocationFieldValue(it.model) } == true
+
     internal fun retryMissingLocations() = withCache {
         val scope = ArchiveAccounts.snapshot()
-        cache.snapshot().keys.forEach { maybePrefetchLocation(it, scope) }
+        cache.snapshot().keys.sortedByDescending(::hasCoreLocationLocked).forEach { maybePrefetchLocation(it, scope) }
     }
 
     internal fun locationPrefetchFailed(postId: String, scope: ArchiveAccounts.Scope) = withCache {
@@ -244,9 +256,7 @@ object FeedPostMediaCache {
     internal fun locationPrefetchReturnedNull(postId: String, scope: ArchiveAccounts.Scope): Long? = withCache {
         if (ArchiveAccounts.snapshot() != scope) return@withCache null
         if (cache.get(postId)?.location != null) return@withCache null
-        val hasCoreLocation = coreLocationSources.get(postId)
-            ?.let { it.symbols.hasLocationFieldValue(it.model) } == true
-        if (!hasCoreLocation) return@withCache null
+        if (!hasCoreLocationLocked(postId)) return@withCache null
         val attempt = transientNullAttempts.get(postId) ?: 0
         if (attempt >= TRANSIENT_NULL_RETRY_DELAYS_MILLIS.size) return@withCache null
         transientNullAttempts.put(postId, attempt + 1)
@@ -280,8 +290,7 @@ object FeedPostMediaCache {
         val allowed = own ||
             if (appliedFriendQueryToken >= 0L) verified.uid in verifiedFriendUids else verified.prefetchAllowedByHost
         if (!allowed) return
-        val hasCoreLocation = coreLocationSources.get(postId)
-            ?.let { it.symbols.hasLocationFieldValue(it.model) } == true
+        val hasCoreLocation = hasCoreLocationLocked(postId)
         prefetchAttempted.put(postId, true)
         if (!MapLocationPrefetcher.request(postId, scope, prioritized = hasCoreLocation)) {
             prefetchAttempted.remove(postId)
@@ -294,8 +303,7 @@ object FeedPostMediaCache {
     } }
 
     private fun recordCoreLocationSourceLocked(id: String, model: Any, reader: CorePostLocationSymbols) {
-        val hadCoreLocation = coreLocationSources.get(id)
-            ?.let { it.symbols.hasLocationFieldValue(it.model) } == true
+        val hadCoreLocation = hasCoreLocationLocked(id)
         val hasCoreLocation = reader.hasLocationFieldValue(model)
         coreLocationSources.put(id, CoreLocationSource(model, reader))
         if (hasCoreLocation && loggedCoreWithLocation.compareAndSet(false, true)) {
@@ -392,11 +400,25 @@ object FeedPostMediaCache {
 
     @JvmStatic
     fun captureObservedFriendUids(observedViewerUid: String?, viewerUid: String?, generation: Long, queryToken: Long, friendUids: Set<String>) {
-        val uid = viewerUid ?: observedViewerUid ?: return
+        if (queryToken <= 0L) return
         if (viewerUid != null) {
             captureFriendUids(ArchiveAccounts.Scope(viewerUid, generation), queryToken, friendUids)
-        } else {
-            pendingFriendSnapshots.put(uid, queryToken to friendUids)
+            return
+        }
+        val uid = observedViewerUid?.takeIf(String::isNotBlank) ?: return
+        withCache {
+            val current = ArchiveAccounts.snapshot()
+            when {
+                current.uid == null && current.generation == generation -> {
+                    val existing = pendingFriendSnapshots.get(uid)
+                    if (existing == null || existing.unresolvedGeneration != generation || queryToken > existing.queryToken) {
+                        pendingFriendSnapshots.put(uid, PendingFriendSnapshot(generation, queryToken, friendUids.toSet()))
+                    }
+                }
+                current.uid == uid && current.generation == generation + 1L -> {
+                    captureFriendUids(current, queryToken, friendUids)
+                }
+            }
         }
     }
 
@@ -438,7 +460,7 @@ object FeedPostMediaCache {
                         capturedAtMillis = System.currentTimeMillis()), scope)
                 }
             }
-            cache.snapshot().keys.toList().forEach { maybePrefetchLocation(it, scope) }
+            cache.snapshot().keys.sortedByDescending(::hasCoreLocationLocked).forEach { maybePrefetchLocation(it, scope) }
         }
     }
 
