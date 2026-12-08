@@ -160,6 +160,87 @@ internal object KnownMappings31030 : HostMappings("3.103.0", 3607763L) {
     override fun realMojiMenuItem(loader: ClassLoader, label: String, icon: Int?): Any =
         realMojiMenuItemWithIconBeforeAccessibility(loader, label, icon)
 
+    override val requiresRuntimeRecovery = true
+    override val signingCertificateSha256 = "Lv29c48/2ukB7LlurS17mx7m0s6rkRvfexo9+BLzz8Q="
+
+    override val lifecycleBindings = listOf(
+        LifecycleBinding("androidx.annotation.experimental.Ijdc.wSxVCoydAy", "EgII",
+            "bereal.app.BeRealApplication\$c2020060317", "onCreate", listOf("bereal.app.BeRealApplication")),
+        LifecycleBinding("com.yoti.mobile.android.liveness.zoom.view.capture.model.GmkR.qWtSpvpG", "YsXB",
+            "bereal.app.MainActivity\$c2020060317", "onCreate", listOf("bereal.app.MainActivity", "android.os.Bundle")),
+        LifecycleBinding("androidx.annotation.experimental.Ijdc.wSxVCoydAy", "rzEau",
+            "bereal.app.MainActivity\$c2020060318", "onDestroy", listOf("bereal.app.MainActivity")),
+        LifecycleBinding("com.yoti.mobile.android.liveness.zoom.view.capture.model.GmkR.qWtSpvpG", "NhtsLSWG",
+            "bereal.app.MainActivity\$c2020060319", "onResume", listOf("bereal.app.MainActivity")),
+        LifecycleBinding("com.yoti.mobile.android.liveness.data.OPN.GvtqOie", "UIImOolovrKfv",
+            "bereal.app.features.memories.widget.glanceui.grid.config.GridMemoryWidgetConfigureActivity\$c2020060317",
+            "onCreate", listOf("bereal.app.features.memories.widget.glanceui.grid.config.GridMemoryWidgetConfigureActivity", "android.os.Bundle")),
+        LifecycleBinding("androidx.annotation.experimental.Ijdc.wSxVCoydAy", "TPeGkyLuvYo",
+            "bereal.app.features.memories.widget.glanceui.single.config.SingleMemoryWidgetConfigureActivity\$c2020060317",
+            "onCreate", listOf("bereal.app.features.memories.widget.glanceui.single.config.SingleMemoryWidgetConfigureActivity", "android.os.Bundle")),
+        LifecycleBinding("androidx.annotation.experimental.Ijdc.wSxVCoydAy", "MpQxFj",
+            "com.google.android.gms.auth.api.signin.RevocationBoundService\$c2020060317",
+            "onBind", listOf("com.google.android.gms.auth.api.signin.RevocationBoundService", "android.content.Intent"),
+            returnType = "android.os.IBinder"),
+        LifecycleBinding("com.applovin.impl.GdqB.AWHtmoCP", "nvzStBXr",
+            "com.google.firebase.auth.internal.GenericIdpActivity\$c2020060317",
+            "onCreate", listOf("com.google.firebase.auth.internal.GenericIdpActivity", "android.os.Bundle")),
+        LifecycleBinding("com.yoti.mobile.android.liveness.data.OPN.GvtqOie", "KhCnFmMeOVyT",
+            "com.google.firebase.auth.internal.GenericIdpActivity\$c2020060318",
+            "onResume", listOf("com.google.firebase.auth.internal.GenericIdpActivity")),
+        LifecycleBinding("androidx.annotation.experimental.Ijdc.wSxVCoydAy", "Owocqwf",
+            "com.google.firebase.auth.internal.RecaptchaActivity\$c2020060317",
+            "onCreate", listOf("com.google.firebase.auth.internal.RecaptchaActivity", "android.os.Bundle")),
+        LifecycleBinding("com.yoti.mobile.android.liveness.data.OPN.GvtqOie", "nOZwRACyIAXjY",
+            "com.google.firebase.auth.internal.RecaptchaActivity\$c2020060318",
+            "onResume", listOf("com.google.firebase.auth.internal.RecaptchaActivity")),
+    )
+
+    override val hostPairIpProgram = HostPairIpProgram(
+        assetEntry = "assets/80EuGA3ElSewZ3c6",
+        assetSha256 = "199f41a70a29fb8eecf3f1816517cf03e9d468398d1a4b10d209df20b7799447",
+        dexOffset = 251198,
+        dexLength = 29072,
+        dexSha256 = "da0b48cd6290fd81d81a7d334ec0b7822a8a5ec617c96820e821bf8ea10ce33c",
+        stringPools = listOf(
+            PairIpStringPool("androidx.appcompat.graphics.drawable.TwdJ.MXUv", 391823, 298096),
+            PairIpStringPool("androidx.browser.browseractions.pz.zUCVhahGRiHS", 330321, 315293),
+            PairIpStringPool("androidx.camera.core.RmL.glWwBKitbQEP", 232226, 62488),
+            PairIpStringPool("androidx.camera.core.featuregroup.impl.resolver.oZ.uKAT", 73630, 372314),
+            PairIpStringPool("androidx.compose.ui.draganddrop.IOru.TckQrQeKxQPcV", 141652, 325272),
+            PairIpStringPool("androidx.compose.ui.geometry.FED.UIoNDIAdD", 375448, 329797),
+            PairIpStringPool("androidx.compose.ui.text.font.DvQ.xfOaFRVdxl", 54302, 205259),
+            PairIpStringPool("androidx.credentials.internal.Yi.uxrAmFIQrNEGV", 228199, 41693),
+            PairIpStringPool("androidx.lifecycle.serialization.XUO.uhKIU", 225448, 405823),
+            PairIpStringPool("androidx.media3.muxer.qu.sJCmvWVEeyR", 112737, 392193),
+            PairIpStringPool("androidx.navigation.ui.Ge.CIBXnPhkjnPZv", 303677, 8459),
+            PairIpStringPool("androidx.window.area.utils.SbTC.ApaVHXUw", 391111, 369676),
+            PairIpStringPool("bereal.app.profile.ui.v4.onboarding.nav.zlD.LCGUiek", 332500, 337934),
+            PairIpStringPool("com.adjust.sdk.velH.hrrEDveDClAu", 158560, 34769),
+            PairIpStringPool("com.google.android.exoplayer2.source.UYq.IyWSH", 322667, 337041),
+            PairIpStringPool("com.google.android.exoplayer2.video.Qa.hVQbgTJcpC", 313791, 324834),
+            PairIpStringPool("com.google.android.gms.internal.auth-api.Tnbp.fkFRSsM", 29577, 115800),
+            PairIpStringPool("com.google.android.material.card.eM.rLxXDnnVETFnv", 217237, 121404),
+            PairIpStringPool("com.iab.omid.library.pubmatic.processor.xmyV.CVxMuJVAyO", 302398, 75391),
+            PairIpStringPool("com.moloco.sdk.xenoss.sdkdevkit.android.adrenderer.internal.templates.renderer.events.handlers.bfxh.KSLI", 343447, 366196),
+            PairIpStringPool("com.shakebugs.shake.internal.utils.qph.qCOfhDfK", 101147, 41328),
+            PairIpStringPool("com.shakebugs.shake.theme.FGn.zGFUaKFCgRUADm", 353442, 43891),
+            PairIpStringPool("com.yoti.mobile.android.remote.debug.kDO.EtPLY", 199266, 158285),
+            PairIpStringPool("com.yoti.mobile.android.yotidocs.common.di.xrlk.xdZn", 189195, 210721),
+            PairIpStringPool("com.yoti.mobile.android.yotidocs.common.test.aC.yAtIPCSZKanaX", 205465, 175330),
+            PairIpStringPool("com.yoti.mobile.android.yotisdkcore.core.domain.QX.YOQJcGGO", 307348, 340599),
+            PairIpStringPool("com.yoti.mobile.android.yotisdkcore.validity_checks.data.model.pYWi.jKVvKoynjL", 7185, 402403),
+            PairIpStringPool("net.pubnative.lite.sdk.contentinfo.listeners.rCL.FMFXB", 348988, 361599),
+            PairIpStringPool("net.pubnative.lite.sdk.vpaid.protocol.CAJ.CVRQFyFlyS", 342268, 107038),
+            PairIpStringPool("org.mp4parser.boxes.dolby.inQ.OpJHH", 127678, 285399),
+            PairIpStringPool("org.mp4parser.boxes.microsoft.contentprotection.mr.ZXViKbFFKdODp", 147524, 356121),
+            PairIpStringPool("zendesk.support.suas.Yf.UzUOkstjobt", 48899, 393740),
+        ),
+    )
+
+    override fun repackagedStartupChecks(loader: ClassLoader): List<Method> =
+        listOfNotNull(resolvePairIpLicenseCheck(loader))
+
     override fun resolveFeedAdSelector(loader: ClassLoader): Method? =
         resolveFeedAdSelector(loader, "e98", "d", "tq", "rp")
 

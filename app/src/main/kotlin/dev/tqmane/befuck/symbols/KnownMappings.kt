@@ -31,8 +31,9 @@ object KnownMappings {
 
     // StartupLauncher runs before Application.attach supplies PackageInfo.
     @JvmStatic
-    fun protectedRuntime(loader: ClassLoader): HostMappings? = listOf(KnownMappings3970, KnownMappings3971, KnownMappings31020)
-        .singleOrNull { mapping -> mapping.lifecycleBindings.firstOrNull()?.isPresent(loader) == true }
+    fun protectedRuntime(loader: ClassLoader): HostMappings? =
+        listOf(KnownMappings3970, KnownMappings3971, KnownMappings31020, KnownMappings31030)
+            .singleOrNull { mapping -> mapping.lifecycleBindings.firstOrNull()?.isPresent(loader) == true }
 }
 
 enum class HostClass {

@@ -519,9 +519,11 @@ public final class MetadataCheck {
         assert mapping.className(HostClass.BlurredPostState).equals("ge8");
         assert mapping.className(HostClass.RegularPostState).equals("he8");
         assert mapping.className(HostClass.PostViewState).equals("ie8");
-        assert !mapping.getRequiresRuntimeRecovery();
-        assert mapping.getLifecycleBindings().isEmpty();
-        assert mapping.getHostPairIpProgram() == null;
+        assert mapping.getRequiresRuntimeRecovery();
+        assert mapping.getLifecycleBindings().size() == 11;
+        assert mapping.getHostPairIpProgram() != null
+                && mapping.getHostPairIpProgram().getStringPools().size() == 32;
+        assert mapping.getSigningCertificateSha256() != null;
         assert mapping.repackagedLicenseCheck(MetadataCheck.class.getClassLoader()) == null;
         var loader = MetadataCheck.class.getClassLoader();
         var sponsored = mapping.sponsoredFeedFields(loader);

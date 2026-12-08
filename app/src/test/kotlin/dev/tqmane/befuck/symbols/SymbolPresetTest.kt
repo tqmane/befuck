@@ -135,7 +135,7 @@ class SymbolPresetTest {
         assertEquals("ie8", mapping.className(HostClass.PostViewState))
         assertEquals("je8", mapping.className(HostClass.HomeFeedPost))
         assertEquals(13, mapping.homeFeedPostFieldCount)
-        assertFalse(mapping.requiresRuntimeRecovery)
+        assertTrue(mapping.requiresRuntimeRecovery)
         val rewriterMethod = mapping.javaClass.getMethod("feedBlurModelRewriter", ClassLoader::class.java)
         assertEquals(HostMappings::class.java, rewriterMethod.declaringClass)
         val blurSwitchMethod = mapping.javaClass.getMethod("feedPostBlurSwitchInvoke", ClassLoader::class.java)
