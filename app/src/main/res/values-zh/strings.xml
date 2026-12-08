@@ -22,7 +22,7 @@
     <string name="befuck_caption_hint">添加配文…</string>
     <string name="befuck_download_recent">已保存帖子</string>
     <string name="befuck_download_title">已保存帖子</string>
-    <string name="befuck_download_no_posts">暂无已保存的帖子。请先返回主页浏览加载动态。</string>
+    <string name="befuck_download_no_posts">暂无已保存的帖子。返回主页加载动态后将自动添加。</string>
     <string name="befuck_download_cached_count">已保存 %1$d 条帖子</string>
     <string name="befuck_download_post">帖子 %1$s</string>
     <string name="befuck_download_my_post">我的帖子 %1$s</string>

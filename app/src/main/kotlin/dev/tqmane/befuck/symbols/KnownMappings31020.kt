@@ -110,6 +110,36 @@ internal object KnownMappings31020 : HostMappings("3.102.0", 3606719L) {
 
     override fun postMapSymbols(loader: ClassLoader) = PostMapMappings31020.resolve(loader)
 
+    override fun feedSyncSymbols(loader: ClassLoader): FeedSyncSymbols? = FeedSyncSymbolResolver.resolveKnown(
+        loader,
+        FeedSyncSymbolResolver.KnownFeedSyncConfig(
+            stateHolder = "xgk",
+            fetchHomeFeedField = "a",
+            fetchHomeFeedMethod = "a",
+            getHomeFeedContentField = "b",
+            getHomeFeedContentMethod = "a",
+            homeFeedContent = "gfa",
+            itemsIdsField = "a",
+            feedItem = "qa8",
+            itemIdField = "a",
+            itemTypeField = "b",
+            itemSponsoredField = "c",
+            fetchPostsUseCase = "wk8",
+            fetchPostsMethod = "a",
+            postId = "wvh",
+            getCorePostById = "gr9",
+            getCorePostByIdMethod = "a",
+            flow = "ot8",
+            flowOperators = "h2r",
+            flowFirstMethod = "x",
+            continuation = "cj5",
+            coroutineBridge = "cgb",
+            coroutineBridgeStateField = "r",
+            resultSuccess = "n1o",
+            resultFailure = "c68",
+        ),
+    )
+
     override fun smsRequestConstructor(loader: ClassLoader): Constructor<*>? =
         resolveSmsRequestConstructor(loader, "e7l")
 

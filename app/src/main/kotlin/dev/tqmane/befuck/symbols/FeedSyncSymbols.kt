@@ -132,15 +132,20 @@ object FeedSyncSymbolResolver {
     private var cachedSymbols: Pair<String, FeedSyncSymbols>? = null
 
     @Volatile
+    private var cachedUnavailableIdentity: String? = null
+
+    @Volatile
     private var lastModuleInfo: ApplicationInfo? = null
 
     @JvmStatic
     fun clearCache() {
         cachedSymbols = null
+        cachedUnavailableIdentity = null
     }
 
     internal fun resetForTesting() {
         cachedSymbols = null
+        cachedUnavailableIdentity = null
         lastModuleInfo = null
     }
 
@@ -169,8 +174,10 @@ object FeedSyncSymbolResolver {
         val app = host.applicationContext ?: host
         val identity = resolveIdentity(app, module, versionName, versionCode)
         cachedSymbols?.takeIf { it.first == identity }?.let { return it.second }
+        if (cachedUnavailableIdentity == identity) return null
 
         KnownMappings.find(versionName, versionCode)?.feedSyncSymbols(loader)?.let { known ->
+            cachedUnavailableIdentity = null
             cachedSymbols = identity to known
             logger.accept("[FeedSync] Resolved version-verified Feed V2 proactive sync contracts")
             return known
@@ -179,25 +186,43 @@ object FeedSyncSymbolResolver {
         val settings = app.getSharedPreferences("befuck_runtime", Context.MODE_PRIVATE)
         val stored = settings.getString(CACHE_KEY, null)
         if (stored != null) {
-            val restored = runCatching {
-                val json = JSONObject(stored)
-                require(json.getInt("schema") == SCHEMA && json.getString("identity") == identity)
-                Descriptor.read(json.getJSONObject("members"), loader).bind()
-            }.getOrNull()
-            if (restored != null) {
-                cachedSymbols = identity to restored
-                logger.accept("[FeedSync] Restored validated Feed V2 sync signatures")
-                return restored
+            val json = runCatching { JSONObject(stored) }.getOrNull()
+            if (json != null &&
+                json.optInt("schema", -1) == SCHEMA &&
+                json.optString("identity", "") == identity
+            ) {
+                if (json.optBoolean("unavailable", false)) {
+                    cachedUnavailableIdentity = identity
+                    return null
+                }
+                val restored = runCatching {
+                    Descriptor.read(json.getJSONObject("members"), loader).bind()
+                }.getOrNull()
+                if (restored != null) {
+                    cachedUnavailableIdentity = null
+                    cachedSymbols = identity to restored
+                    logger.accept("[FeedSync] Restored validated Feed V2 sync signatures")
+                    return restored
+                }
             }
             settings.edit().remove(CACHE_KEY).apply()
         }
 
         return try {
-            val descriptor = BeRealSymbolResolver.openDexKit(app.applicationInfo.sourceDir).use { bridge ->
-                bridge.setThreadNum(2)
-                scan(bridge, loader)
+            val descriptor = runCatching {
+                System.loadLibrary("dexkit")
+                DexKitBridge.create(loader, true).use { bridge ->
+                    bridge.setThreadNum(2)
+                    scan(bridge, loader)
+                }
+            }.getOrElse {
+                BeRealSymbolResolver.openDexKit(app.applicationInfo.sourceDir).use { bridge ->
+                    bridge.setThreadNum(2)
+                    scan(bridge, loader)
+                }
             }
             val symbols = descriptor.bind()
+            cachedUnavailableIdentity = null
             cachedSymbols = identity to symbols
             settings.edit().putString(
                 CACHE_KEY,
@@ -210,7 +235,22 @@ object FeedSyncSymbolResolver {
             logger.accept("[FeedSync] Resolved Feed V2 proactive sync contracts via DexKit")
             symbols
         } catch (failure: Throwable) {
-            settings.edit().remove(CACHE_KEY).apply()
+            val validHostLoader = runCatching {
+                Class.forName("bereal.app.BeRealApplication", false, loader)
+            }.isSuccess
+            if (validHostLoader) {
+                cachedUnavailableIdentity = identity
+                settings.edit().putString(
+                    CACHE_KEY,
+                    JSONObject()
+                        .put("schema", SCHEMA)
+                        .put("identity", identity)
+                        .put("unavailable", true)
+                        .toString(),
+                ).apply()
+            } else {
+                settings.edit().remove(CACHE_KEY).apply()
+            }
             logger.accept("[FeedSync] Proactive Feed V2 sync unavailable (${failure.javaClass.simpleName})")
             null
         }
@@ -534,6 +574,8 @@ object FeedSyncSymbolResolver {
             getCorePostByIdMethod.parameterTypes.lastOrNull(),
         ).firstOrNull { !it.isInterface }
             ?: error("Concrete coroutine ContinuationImpl parameter unavailable")
+        val coroutineContextType = continuationInterface.declaredMethods
+            .single { it.parameterCount == 0 }.returnType
         val coroutineBridgeClass = bridge.findClass(
             FindClass.create().matcher(
                 ClassMatcher.create()
@@ -543,7 +585,9 @@ object FeedSyncSymbolResolver {
         ).mapNotNull { runCatching { it.getInstance(loader) }.getOrNull() }
             .first { cls ->
                 cls.declaredConstructors.any { ctor ->
-                    ctor.parameterCount in 3..4 && ctor.parameterTypes[0].isAssignableFrom(continuationInterface)
+                    ctor.parameterCount in 3..4 &&
+                        ctor.parameterTypes[0].isAssignableFrom(continuationInterface) &&
+                        ctor.parameterTypes[1].isAssignableFrom(coroutineContextType)
                 } && instanceFields(cls).any { it.type == Int::class.javaPrimitiveType }
             }
         val coroutineBridgeStateField = instanceFields(coroutineBridgeClass)

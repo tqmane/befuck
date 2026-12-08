@@ -4,6 +4,7 @@ import dev.tqmane.befuck.symbols.KnownMappings
 import dev.tqmane.befuck.symbols.HostClass
 import dev.tqmane.befuck.archive.ArchiveRepository
 import dev.tqmane.befuck.archive.ArchiveAccounts
+import dev.tqmane.befuck.runtime.RuntimeKnowledge
 import android.util.LruCache
 import android.content.Context
 import org.json.JSONObject
@@ -11,6 +12,7 @@ import dev.tqmane.befuck.symbols.FeedMediaSymbols
 import dev.tqmane.befuck.symbols.CorePostLocationSymbols
 import dev.tqmane.befuck.symbols.MapPlaceholderLocationSymbols
 import dev.tqmane.befuck.symbols.RemotePostLocationSymbols
+import java.lang.reflect.Modifier
 import java.net.URI
 import java.lang.ref.WeakReference
 import java.util.Collections
@@ -563,10 +565,19 @@ object FeedPostMediaCache {
             val moment = field(model, "c")
             val primaryModel = field(model, "d")
             val secondaryModel = field(model, "e")
-            val btsClassName = KnownMappings.current().className(HostClass.BtsMedia)
+            val btsClassName = KnownMappings.find(RuntimeKnowledge.versionName, RuntimeKnowledge.versionCode)
+                ?.className(HostClass.BtsMedia)
+            fun isBtsModel(value: Any?): Boolean {
+                if (value == null) return false
+                if (btsClassName != null) return value.javaClass.simpleName == btsClassName
+                val instanceFieldCount = value.javaClass.declaredFields.count { !Modifier.isStatic(it.modifiers) }
+                return instanceFieldCount == 3 &&
+                    media(value, bts = true)?.isVideo == true &&
+                    media(value, bts = false)?.isVideo == false
+            }
             val btsMedia = when {
-                primaryModel?.javaClass?.simpleName == btsClassName -> media(primaryModel, bts = true)
-                secondaryModel?.javaClass?.simpleName == btsClassName -> media(secondaryModel, bts = true)
+                isBtsModel(primaryModel) -> media(primaryModel, bts = true)
+                isBtsModel(secondaryModel) -> media(secondaryModel, bts = true)
                 else -> null
             }
             val captured = FeedPostMedia(id, field(model, "t")?.toString(), field(model, "k") as? String,

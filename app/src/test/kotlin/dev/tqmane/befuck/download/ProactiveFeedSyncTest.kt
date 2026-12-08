@@ -92,6 +92,8 @@ class ProactiveFeedSyncTest {
         var hydrateOk: Boolean = true,
         val readyInCache: MutableSet<String> = linkedSetOf(),
         val roomPosts: MutableMap<String, Any> = linkedMapOf(),
+        val hydratedRoomPosts: MutableMap<String, Any> = linkedMapOf(),
+        val locationMissingIds: MutableSet<String> = linkedSetOf(),
         var onStep: ((String) -> Unit)? = null,
     ) : ProactiveFeedSync.Gateway {
         val events = mutableListOf<String>()
@@ -116,6 +118,11 @@ class ProactiveFeedSyncTest {
         override fun hydratePosts(postIds: List<String>): Boolean {
             events += "hydrate:${postIds.joinToString(",")}"
             hydratedBatches += postIds
+            if (hydrateOk) {
+                for (id in postIds) {
+                    hydratedRoomPosts[id]?.let { roomPosts[id] = it }
+                }
+            }
             onStep?.invoke("hydrate")
             return hydrateOk
         }
@@ -133,6 +140,8 @@ class ProactiveFeedSyncTest {
         }
 
         override fun isPostReadyInCache(postId: String): Boolean = postId in readyInCache
+
+        override fun needsLocationCheck(postId: String): Boolean = postId in locationMissingIds
     }
 
     @Test fun extractPostIdsFiltersAdsSponsoredDraftsBlanksAndDuplicates() {
@@ -164,9 +173,10 @@ class ProactiveFeedSyncTest {
             scopeProvider = { scope },
             sleepBetweenReads = {},
         )
+        // Mirror real Feed V2: unhydrated posts are absent from Room until hydratePosts populates Room.
         val gateway = RecordingGateway(
             postIds = listOf("post-1", "post-2", "post-3"),
-            roomPosts = linkedMapOf("post-1" to Any(), "post-2" to Any(), "post-3" to Any()),
+            hydratedRoomPosts = linkedMapOf("post-1" to Any(), "post-2" to Any(), "post-3" to Any()),
         )
 
         val first = coordinator.execute(
@@ -182,14 +192,15 @@ class ProactiveFeedSyncTest {
         assertEquals(3, first.roomReadCount)
         assertFalse("Foreground observed feed should not trigger remote hard refresh", "fetchRemote" in gateway.events)
         assertEquals(listOf(listOf("post-1", "post-2", "post-3")), gateway.hydratedBatches)
-        assertEquals(listOf("post-1", "post-2", "post-3"), gateway.roomReadIds)
+        assertEquals(listOf("post-1", "post-2", "post-3"), gateway.observedIds)
 
-        // Second emission arrives 10s later with 1 newly added friend post.
+        // Second emission arrives 10s later with 1 newly added unhydrated friend post.
         now += 10_000L
         gateway.postIds = listOf("post-1", "post-2", "post-3", "post-4")
-        gateway.roomPosts["post-4"] = Any()
+        gateway.hydratedRoomPosts["post-4"] = Any()
         gateway.hydratedBatches.clear()
         gateway.roomReadIds.clear()
+        gateway.observedIds.clear()
 
         val second = coordinator.execute(
             gateway = gateway,
@@ -203,7 +214,101 @@ class ProactiveFeedSyncTest {
         assertEquals(1, second.hydratedCount)
         assertEquals(1, second.roomReadCount)
         assertEquals(listOf(listOf("post-4")), gateway.hydratedBatches)
-        assertEquals(listOf("post-4"), gateway.roomReadIds)
+        assertEquals(listOf("post-4"), gateway.observedIds)
+    }
+
+    @Test fun foregroundSyncSkipsNetworkHydrationForAlreadyArchivedAndAlreadyInRoomPosts() {
+        val scope = ArchiveAccounts.Scope("viewer-1", 10L)
+        // Fresh Coordinator simulates a cold app restart with an empty in-memory cooldown map.
+        val coordinator = ProactiveFeedSync.Coordinator(
+            clock = { 1_000L },
+            scopeProvider = { scope },
+            sleepBetweenReads = {},
+        )
+        val gateway = RecordingGateway(
+            postIds = listOf("post-archived", "post-in-room", "post-unhydrated"),
+            readyInCache = linkedSetOf("post-archived"),
+            roomPosts = linkedMapOf("post-in-room" to Any()),
+            hydratedRoomPosts = linkedMapOf("post-unhydrated" to Any()),
+        )
+
+        val first = coordinator.execute(
+            gateway = gateway,
+            trigger = "foreground_resume",
+            fetchRemoteFeed = false,
+            forceHydrate = false,
+            preloadedFeed = "feed",
+        )
+        assertTrue(first.success)
+        assertEquals(3, first.feedPostCount)
+        assertEquals(1, first.hydratedCount)
+        assertEquals(2, first.roomReadCount)
+        assertEquals(listOf(listOf("post-unhydrated")), gateway.hydratedBatches)
+        assertFalse("Already archived post should not be read from Room when location check is not needed", "post-archived" in gateway.roomReadIds)
+        assertEquals(listOf("post-in-room", "post-unhydrated"), gateway.observedIds)
+
+        // Subsequent cold start with all three posts already archived does zero network and zero Room reads.
+        val coldRestartCoordinator = ProactiveFeedSync.Coordinator(
+            clock = { 2_000L },
+            scopeProvider = { scope },
+            sleepBetweenReads = {},
+        )
+        gateway.hydratedBatches.clear()
+        gateway.roomReadIds.clear()
+        val second = coldRestartCoordinator.execute(
+            gateway = gateway,
+            trigger = "foreground_resume",
+            fetchRemoteFeed = false,
+            forceHydrate = false,
+            preloadedFeed = "feed",
+        )
+        assertTrue(second.success)
+        assertEquals(0, second.hydratedCount)
+        assertEquals(0, second.roomReadCount)
+        assertTrue(gateway.hydratedBatches.isEmpty())
+        assertTrue(gateway.roomReadIds.isEmpty())
+    }
+
+    @Test fun foregroundSyncChecksRoomOncePerProcessForArchivedPostsMissingLocation() {
+        val scope = ArchiveAccounts.Scope("viewer-1", 11L)
+        val coordinator = ProactiveFeedSync.Coordinator(
+            clock = { 1_000L },
+            scopeProvider = { scope },
+            sleepBetweenReads = {},
+        )
+        val gateway = RecordingGateway(
+            postIds = listOf("post-with-loc", "post-no-loc"),
+            readyInCache = linkedSetOf("post-with-loc", "post-no-loc"),
+            roomPosts = linkedMapOf("post-with-loc" to Any(), "post-no-loc" to Any()),
+            locationMissingIds = linkedSetOf("post-no-loc"),
+        )
+
+        val first = coordinator.execute(
+            gateway = gateway,
+            trigger = "foreground_resume",
+            fetchRemoteFeed = false,
+            forceHydrate = false,
+            preloadedFeed = "feed",
+        )
+        assertTrue(first.success)
+        assertEquals(0, first.hydratedCount)
+        assertEquals(1, first.roomReadCount)
+        assertTrue(gateway.hydratedBatches.isEmpty())
+        assertEquals(listOf("post-no-loc"), gateway.roomReadIds)
+
+        // Second pass in the same process does not repeatedly re-read Room for the same post.
+        gateway.roomReadIds.clear()
+        val second = coordinator.execute(
+            gateway = gateway,
+            trigger = "feed_observed",
+            fetchRemoteFeed = false,
+            forceHydrate = false,
+            preloadedFeed = "feed",
+        )
+        assertTrue(second.success)
+        assertEquals(0, second.hydratedCount)
+        assertEquals(0, second.roomReadCount)
+        assertTrue(gateway.roomReadIds.isEmpty())
     }
 
     @Test fun backgroundDailySyncRefreshesRemoteFeedAndForcesHydrationAndRoomReads() {
@@ -349,9 +454,10 @@ class ProactiveFeedSyncTest {
 
         // The missing post must not stay suppressed by cooldown on a subsequent foreground sync.
         now += 5_000L
-        gateway.roomPosts["post-2"] = Any()
+        gateway.hydratedRoomPosts["post-2"] = Any()
         gateway.hydratedBatches.clear()
         gateway.roomReadIds.clear()
+        gateway.observedIds.clear()
 
         val retry = coordinator.execute(
             gateway = gateway,
@@ -363,7 +469,7 @@ class ProactiveFeedSyncTest {
         assertTrue(retry.success)
         assertEquals(0, retry.missingCount)
         assertEquals(listOf(listOf("post-2")), gateway.hydratedBatches)
-        assertEquals(listOf("post-2"), gateway.roomReadIds)
+        assertEquals(listOf("post-2"), gateway.observedIds)
     }
 
     @Test fun exhaustingRoomReadBudgetReportsIncompleteWhenUnreadPostsRemainMissing() {
@@ -542,6 +648,55 @@ class ProactiveFeedSyncTest {
             assertEquals(startupIdentity, FeedSyncSymbolResolver.resolveIdentity(hostContext, null, "3.103.0", 3607763L))
             assertEquals(startupIdentity, FeedSyncSymbolResolver.resolveIdentity(hostContext, moduleInfoB, "3.103.0", 3607763L))
         } finally {
+            FeedSyncSymbolResolver.resetForTesting()
+        }
+    }
+
+    @Test fun feedSyncSymbolResolverRestoresPersistedUnavailableCacheWithoutRescanning() {
+        val app = RuntimeEnvironment.getApplication()
+        val hostContext: Context = object : ContextWrapper(app) {
+            override fun getPackageName(): String = "com.bereal.ft"
+            override fun getApplicationContext(): Context = this
+        }
+        val settings = app.getSharedPreferences("befuck_runtime", Context.MODE_PRIVATE)
+        FeedSyncSymbolResolver.resetForTesting()
+        settings.edit().clear().commit()
+        try {
+            val identity = FeedSyncSymbolResolver.resolveIdentity(hostContext, null, "99.0.0", 9900000L)
+            settings.edit().putString(
+                "reader:feed-sync",
+                org.json.JSONObject()
+                    .put("schema", 2)
+                    .put("identity", identity)
+                    .put("unavailable", true)
+                    .toString(),
+            ).commit()
+            val logs = mutableListOf<String>()
+            val resolved = FeedSyncSymbolResolver.resolve(
+                host = hostContext,
+                loader = javaClass.classLoader!!,
+                module = null,
+                versionName = "99.0.0",
+                versionCode = 9900000L,
+                logger = { logs += it },
+            )
+            assertNull(resolved)
+            assertTrue("Expected persisted negative cache to skip DexKit scan without logging scan failure: $logs", logs.isEmpty())
+
+            // In-memory negative cache stays active for the same identity even after prefs are removed, until clearCache().
+            settings.edit().remove("reader:feed-sync").commit()
+            val cachedNull = FeedSyncSymbolResolver.resolve(
+                host = hostContext,
+                loader = javaClass.classLoader!!,
+                module = null,
+                versionName = "99.0.0",
+                versionCode = 9900000L,
+                logger = { logs += it },
+            )
+            assertNull(cachedNull)
+            assertTrue(logs.isEmpty())
+        } finally {
+            settings.edit().clear().commit()
             FeedSyncSymbolResolver.resetForTesting()
         }
     }

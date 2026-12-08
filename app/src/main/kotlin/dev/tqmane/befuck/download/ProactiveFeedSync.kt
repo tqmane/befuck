@@ -66,6 +66,7 @@ object ProactiveFeedSync {
         fun readCorePostFromRoom(postId: String): Any?
         fun observeCorePostIfNeeded(postId: String, corePost: Any?)
         fun isPostReadyInCache(postId: String): Boolean
+        fun needsLocationCheck(postId: String): Boolean = false
     }
 
     internal class Coordinator(
@@ -77,6 +78,7 @@ object ProactiveFeedSync {
         private var trackedGeneration: Long = -1L
         private var trackedUid: String? = null
         private val hydratedAt = LinkedHashMap<String, Long>()
+        private val locationChecked = LinkedHashSet<String>()
         private var lastForegroundResumeAt = 0L
         private var preAccountPostIds: List<String> = emptyList()
 
@@ -84,6 +86,7 @@ object ProactiveFeedSync {
             trackedGeneration = -1L
             trackedUid = null
             hydratedAt.clear()
+            locationChecked.clear()
             lastForegroundResumeAt = 0L
             preAccountPostIds = emptyList()
         }
@@ -164,88 +167,172 @@ object ProactiveFeedSync {
                 }
             }
 
-            val now = clock()
-            val idsToHydrate = if (forceHydrate) {
-                postIds
-            } else {
-                synchronized(stateLock) {
-                    reconcileAccountLocked(scopeProvider())
-                    postIds.filter { id ->
-                        val last = hydratedAt[id]
-                        last == null || now - last >= FOREGROUND_HYDRATION_COOLDOWN_MS
-                    }
-                }
-            }
-
             var hydratedCount = 0
             var hydrationFailed = false
-            if (idsToHydrate.isNotEmpty()) {
-                if (!scopeStillValid()) return SyncOutcome(success = false, reason = "account_changed")
-                val hydrated = gateway.hydratePosts(idsToHydrate)
-                if (hydrated) {
-                    hydratedCount = idsToHydrate.size
-                    val stamped = clock()
-                    synchronized(stateLock) {
-                        if (scopeStillValid()) {
-                            idsToHydrate.forEach { hydratedAt[it] = stamped }
-                            while (hydratedAt.size > MAX_POSTS_PER_SYNC * 2) {
-                                val oldest = hydratedAt.keys.firstOrNull() ?: break
-                                hydratedAt.remove(oldest)
-                            }
-                        }
-                    }
-                } else {
-                    hydrationFailed = true
-                }
-            }
-
-            val hydratedSet = idsToHydrate.toHashSet()
-            val pendingArchive = postIds.filterNotTo(LinkedHashSet()) { id -> gateway.isPostReadyInCache(id) }
-            val idsToRead = if (forceHydrate) {
-                pendingArchive.toList() + postIds.filter { it !in pendingArchive }
-            } else {
-                pendingArchive.toList() + postIds.filter { id -> id in hydratedSet && id !in pendingArchive }
-            }
-
             var roomReadCount = 0
             var budgetExhausted = false
-            val readDeadline = clock() + ROOM_READ_BUDGET_MS
-            for ((index, postId) in idsToRead.withIndex()) {
-                if (!scopeStillValid()) {
-                    return SyncOutcome(
-                        success = false,
-                        feedPostCount = postIds.size,
-                        hydratedCount = hydratedCount,
-                        roomReadCount = roomReadCount,
-                        missingCount = pendingArchive.size,
-                        reason = "account_changed",
-                    )
+            val pendingArchive = postIds.filterNotTo(LinkedHashSet()) { id -> gateway.isPostReadyInCache(id) }
+
+            fun stampHydrated(ids: List<String>) {
+                val stamped = clock()
+                synchronized(stateLock) {
+                    if (scopeStillValid()) {
+                        reconcileAccountLocked(scopeProvider())
+                        ids.forEach {
+                            hydratedAt.remove(it)
+                            hydratedAt[it] = stamped
+                        }
+                        while (hydratedAt.size > MAX_POSTS_PER_SYNC * 2) {
+                            val oldest = hydratedAt.keys.firstOrNull() ?: break
+                            hydratedAt.remove(oldest)
+                        }
+                    }
                 }
-                if (clock() > readDeadline) {
-                    budgetExhausted = true
-                    break
-                }
-                val corePost = gateway.readCorePostFromRoom(postId)
-                if (corePost != null) {
-                    gateway.observeCorePostIfNeeded(postId, corePost)
-                    roomReadCount++
-                }
-                if (gateway.isPostReadyInCache(postId)) {
-                    pendingArchive.remove(postId)
-                }
-                if (index < idsToRead.lastIndex) {
-                    try {
-                        sleepBetweenReads()
-                    } catch (_: InterruptedException) {
-                        Thread.currentThread().interrupt()
+            }
+
+            fun readRoomIds(ids: List<String>, deadline: Long, updatePending: Boolean): SyncOutcome? {
+                for ((index, postId) in ids.withIndex()) {
+                    if (!scopeStillValid()) {
                         return SyncOutcome(
                             success = false,
                             feedPostCount = postIds.size,
                             hydratedCount = hydratedCount,
                             roomReadCount = roomReadCount,
                             missingCount = pendingArchive.size,
-                            reason = "interrupted",
+                            reason = "account_changed",
                         )
+                    }
+                    if (clock() > deadline) {
+                        budgetExhausted = true
+                        break
+                    }
+                    val corePost = gateway.readCorePostFromRoom(postId)
+                    if (corePost != null) {
+                        gateway.observeCorePostIfNeeded(postId, corePost)
+                        roomReadCount++
+                    }
+                    if (updatePending && gateway.isPostReadyInCache(postId)) {
+                        pendingArchive.remove(postId)
+                    }
+                    if (index < ids.lastIndex) {
+                        try {
+                            sleepBetweenReads()
+                        } catch (_: InterruptedException) {
+                            Thread.currentThread().interrupt()
+                            return SyncOutcome(
+                                success = false,
+                                feedPostCount = postIds.size,
+                                hydratedCount = hydratedCount,
+                                roomReadCount = roomReadCount,
+                                missingCount = pendingArchive.size,
+                                reason = "interrupted",
+                            )
+                        }
+                    }
+                }
+                return null
+            }
+
+            if (forceHydrate) {
+                if (!scopeStillValid()) return SyncOutcome(success = false, reason = "account_changed")
+                val hydrated = gateway.hydratePosts(postIds)
+                if (hydrated) {
+                    hydratedCount = postIds.size
+                    stampHydrated(postIds)
+                } else {
+                    hydrationFailed = true
+                }
+                val idsToRead = pendingArchive.toList() + postIds.filter { it !in pendingArchive }
+                val readDeadline = clock() + ROOM_READ_BUDGET_MS
+                readRoomIds(idsToRead, readDeadline, updatePending = true)?.let { return it }
+            } else {
+                val readDeadline = clock() + ROOM_READ_BUDGET_MS
+                if (pendingArchive.isNotEmpty()) {
+                    // Check local Room first so posts already hydrated by BeReal or a prior session
+                    // do not trigger redundant network FetchPostsUseCase RPCs.
+                    readRoomIds(pendingArchive.toList(), readDeadline, updatePending = true)?.let { return it }
+                }
+
+                val idsToHydrate = if (budgetExhausted || pendingArchive.isEmpty()) {
+                    emptyList()
+                } else {
+                    val now = clock()
+                    synchronized(stateLock) {
+                        reconcileAccountLocked(scopeProvider())
+                        pendingArchive.filter { id ->
+                            val last = hydratedAt[id]
+                            last == null || now - last >= FOREGROUND_HYDRATION_COOLDOWN_MS
+                        }
+                    }
+                }
+
+                if (idsToHydrate.isNotEmpty()) {
+                    if (!scopeStillValid()) return SyncOutcome(success = false, reason = "account_changed")
+                    val hydrated = gateway.hydratePosts(idsToHydrate)
+                    if (hydrated) {
+                        hydratedCount = idsToHydrate.size
+                        stampHydrated(idsToHydrate)
+                    } else {
+                        hydrationFailed = true
+                    }
+                }
+
+                if (hydratedCount > 0 && !budgetExhausted) {
+                    val newlyHydratedPending = idsToHydrate.filter { it in pendingArchive }
+                    if (newlyHydratedPending.isNotEmpty()) {
+                        readRoomIds(newlyHydratedPending, readDeadline, updatePending = true)?.let { return it }
+                    }
+                }
+
+                if (!budgetExhausted && scopeStillValid()) {
+                    val locationCheckIds = synchronized(stateLock) {
+                        reconcileAccountLocked(scopeProvider())
+                        postIds.filter { id ->
+                            id !in pendingArchive && id !in locationChecked && gateway.needsLocationCheck(id)
+                        }
+                    }
+                    for ((index, postId) in locationCheckIds.withIndex()) {
+                        if (!scopeStillValid()) {
+                            return SyncOutcome(
+                                success = false,
+                                feedPostCount = postIds.size,
+                                hydratedCount = hydratedCount,
+                                roomReadCount = roomReadCount,
+                                missingCount = pendingArchive.size,
+                                reason = "account_changed",
+                            )
+                        }
+                        if (clock() > readDeadline) {
+                            break
+                        }
+                        synchronized(stateLock) {
+                            locationChecked.remove(postId)
+                            locationChecked.add(postId)
+                            while (locationChecked.size > MAX_POSTS_PER_SYNC * 2) {
+                                val oldest = locationChecked.firstOrNull() ?: break
+                                locationChecked.remove(oldest)
+                            }
+                        }
+                        val corePost = gateway.readCorePostFromRoom(postId)
+                        if (corePost != null) {
+                            gateway.observeCorePostIfNeeded(postId, corePost)
+                            roomReadCount++
+                        }
+                        if (index < locationCheckIds.lastIndex) {
+                            try {
+                                sleepBetweenReads()
+                            } catch (_: InterruptedException) {
+                                Thread.currentThread().interrupt()
+                                return SyncOutcome(
+                                    success = false,
+                                    feedPostCount = postIds.size,
+                                    hydratedCount = hydratedCount,
+                                    roomReadCount = roomReadCount,
+                                    missingCount = pendingArchive.size,
+                                    reason = "interrupted",
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -313,6 +400,7 @@ object ProactiveFeedSync {
             trackedUid = scope.uid
             if (!initialResolution) {
                 hydratedAt.clear()
+                locationChecked.clear()
                 preAccountPostIds = emptyList()
                 lastForegroundResumeAt = 0L
             }
@@ -529,7 +617,7 @@ object ProactiveFeedSync {
         if (feedMediaSymbols == null) {
             feedMediaSymbols = resolvedSymbols.feedMediaSymbols
         }
-        if (symbols == null) {
+        if (symbols == null || !symbols.canFetchRemoteHomeFeed) {
             Log.i(TAG, "Feed V2 proactive sync unavailable for this host; falling back to legacy background refresh")
             GalleryPostController.refreshHomeFeedInBackground(app, resolvedSymbols.versionName, completion)
             return
@@ -669,13 +757,18 @@ object ProactiveFeedSync {
             runCatching { GalleryPostController.processCoroutineContext(loader) }
                 .getOrElse { createEmptyCoroutineContext(symbols.continuationInterface) }
         }
+        private val stateHolder: Any by lazy {
+            GalleryPostController.resolveKoinInstance(symbols.stateHolderClass, loader, versionName)
+        }
+        private val getCorePostUseCase: Any by lazy {
+            GalleryPostController.resolveKoinInstance(symbols.getCorePostByIdClass, loader, versionName)
+        }
 
         override fun fetchRemoteHomeFeed(): Boolean {
             val field = symbols.fetchHomeFeedField ?: return false
             val method = symbols.fetchHomeFeedMethod ?: return false
             val trigger = symbols.hardRefreshTrigger ?: return false
             return try {
-                val stateHolder = GalleryPostController.resolveKoinInstance(symbols.stateHolderClass, loader, versionName)
                 val useCase = requireNotNull(field.get(stateHolder)) { "FetchHomeFeedUseCase unavailable" }
                 val result = invokeSuspendBlocking(
                     receiver = useCase,
@@ -692,7 +785,6 @@ object ProactiveFeedSync {
 
         override fun readHomeFeed(): Any? {
             return try {
-                val stateHolder = GalleryPostController.resolveKoinInstance(symbols.stateHolderClass, loader, versionName)
                 val contentUseCase = requireNotNull(symbols.getHomeFeedContentField.get(stateHolder)) {
                     "GetHomeFeedContentUseCase unavailable"
                 }
@@ -735,9 +827,8 @@ object ProactiveFeedSync {
 
         override fun readCorePostFromRoom(postId: String): Any? {
             return try {
-                val getCorePost = GalleryPostController.resolveKoinInstance(symbols.getCorePostByIdClass, loader, versionName)
                 invokeSuspendBlocking(
-                    receiver = getCorePost,
+                    receiver = getCorePostUseCase,
                     method = symbols.getCorePostByIdMethod,
                     args = arrayOf(postId, true),
                     timeoutSeconds = ROOM_READ_TIMEOUT_SECONDS,
@@ -758,13 +849,16 @@ object ProactiveFeedSync {
             mediaSymbols?.corePostLocationSymbols?.let { reader ->
                 FeedPostMediaCache.captureCorePostModel(corePost, reader)
             }
-            if (!alreadyReady && KnownMappings.isSupportedVersion(versionName)) {
+            if (!alreadyReady) {
                 FeedPostMediaCache.captureCorePost(corePost, mediaSymbols)
             }
         }
 
         override fun isPostReadyInCache(postId: String): Boolean =
             isPostArchiveReady(FeedPostMediaCache.get(postId))
+
+        override fun needsLocationCheck(postId: String): Boolean =
+            FeedPostMediaCache.get(postId)?.let { isPostArchiveReady(it) && it.location == null } == true
 
         private fun invokeSuspendBlocking(
             receiver: Any?,
