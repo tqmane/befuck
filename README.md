@@ -4,7 +4,7 @@
 
 An Xposed module for BeReal.  
 Supports **LSPosed** and **NPatch**.  
-Supported BeReal versions: **3.97.0 (3597523)** / **3.97.1 (3599414)** / **3.98.0 (3600852)** / **3.99.1 (3603560)** / **3.100.0 (3604882)** / **3.101.1 (3606462)** / **3.102.0 (3606719)** (`com.bereal.ft`).
+Supported BeReal versions: **3.97.0 (3597523)** / **3.97.1 (3599414)** / **3.98.0 (3600852)** / **3.99.1 (3603560)** / **3.100.0 (3604882)** / **3.101.1 (3606462)** / **3.102.0 (3606719)** / **3.103.0 (3607763)** (`com.bereal.ft`).
 
 ## Screenshots
 
@@ -23,7 +23,7 @@ Supported BeReal versions: **3.97.0 (3597523)** / **3.97.1 (3599414)** / **3.98.
 - **Gallery Posting**: Post photos or videos directly from your gallery (supports cropping, captions, location, and late posting).
 - **Video Editing**: Crop and rotate in portrait 3:4, and trim clips up to 30 seconds with thumbnail timeline preview. Both clips are automatically aligned in duration.
 - **Ad Blocker**: Hide sponsored posts and feed ads.
-- **Post History**: View and download previously loaded posts anytime.
+- **Post History**: Automatically fetches and indexes available friends' posts on open and during background sync so you can view and download them anytime without scrolling through every card.
 
 ## How to Use
 
@@ -84,4 +84,4 @@ JPEG, PNG and WebP downloads include GPS metadata when an exact saved coordinate
 
 ## Background feed sync
 
-Enable **Settings → Background synchronization** to add newly observed posts and photo URLs to Saved posts. Choose 1, 2, 3, 6, 12 or 24 hours; the default is 3 hours. Disabled by default. Photo/video files are not downloaded automatically. Android may delay execution to save battery.
+Enable **Settings → Background synchronization** to proactively fetch available friends' posts and add their metadata and media URLs to Saved posts. Choose 1, 2, 3, 6, 12 or 24 hours; the default is 3 hours. Disabled by default. Photo/video files are not downloaded automatically. Android may delay execution to save battery.

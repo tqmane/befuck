@@ -6,9 +6,11 @@ import dev.tqmane.befuck.archive.ArchiveAccounts
 import dev.tqmane.befuck.download.FeedPostMedia
 import dev.tqmane.befuck.download.FeedPostMediaCache
 import dev.tqmane.befuck.download.MapLocationPrefetcher
+import dev.tqmane.befuck.download.ProactiveFeedSync
 import dev.tqmane.befuck.posting.GalleryPostController
 import dev.tqmane.befuck.runtime.ComposeHookScope
 import dev.tqmane.befuck.symbols.FeedMediaSymbols
+import dev.tqmane.befuck.symbols.FeedSyncSymbols
 import dev.tqmane.befuck.symbols.HostClass
 import dev.tqmane.befuck.symbols.KnownMappings
 import dev.tqmane.befuck.symbols.PostMapSymbolResolver
@@ -116,6 +118,35 @@ internal class FeedMediaHooks(private val host: HookHost) {
         installFeedCardHook(classLoader, media)
         installPostDeserializerHook(media)
         installRenderedMediaHooks(classLoader, symbols, media)
+    }
+
+    fun installProactiveFeedSyncHook(classLoader: ClassLoader, feedSync: FeedSyncSymbols?) {
+        val updateMethod = feedSync?.stateHolderUpdateMethod
+        if (updateMethod == null) {
+            host.info("[FeedSync] Foreground home-feed observation hook unavailable; proactive open sync disabled")
+            return
+        }
+        try {
+            host.hook(updateMethod)
+                .setPriority(XposedInterface.PRIORITY_LOWEST)
+                .setExceptionMode(XposedInterface.ExceptionMode.PASSTHROUGH)
+                .intercept { chain ->
+                    val result = chain.proceed()
+                    val feed = chain.args.getOrNull(0)
+                    val appContext = host.applicationContext
+                    if (appContext != null && feed != null) {
+                        try {
+                            ProactiveFeedSync.onHomeFeedObserved(appContext, classLoader, feed)
+                        } catch (failure: Throwable) {
+                            host.info("Skipped proactive open-time feed sync trigger: ${failure.javaClass.simpleName}")
+                        }
+                    }
+                    result
+                }
+            host.info("Hooked host Feed V2 state holder for proactive open-time post hydration")
+        } catch (failure: Throwable) {
+            host.error("Could not install proactive open-time feed sync hook", failure)
+        }
     }
 
     private fun installFriendLocationCapture(media: FeedMediaSymbols) {
@@ -408,13 +439,17 @@ internal class FeedMediaHooks(private val host: HookHost) {
                 val composerType = Class.forName("androidx.compose.runtime.Composer", false, classLoader)
                 val feedComposerIndex = renderMedia.parameterTypes.indexOf(composerType)
                 if (feedComposerIndex < 0) throw NoSuchMethodException("Feed media Composer parameter")
+                val renderMediaName = "${renderMedia.declaringClass.name}.${renderMedia.name}"
                 host.hook(renderMedia)
                     .setPriority(XposedInterface.PRIORITY_HIGHEST)
                     .setExceptionMode(XposedInterface.ExceptionMode.PASSTHROUGH)
                     .intercept { chain ->
                         val args = chain.args.toTypedArray()
                         if (FeedPostMediaCache.hasPendingGridPostForDetail()) {
-                            host.logOnce("pendingDetailPmgSeen", "Selected-grid detail entered the pmg.a download hook")
+                            host.logOnce(
+                                "pendingDetailMediaRendererSeen",
+                                "Selected-grid detail entered the feed-media download hook ($renderMediaName)",
+                            )
                         }
                         if (args.size > 2 && args[2] == true) {
                             args[2] = false
@@ -502,6 +537,7 @@ internal class FeedMediaHooks(private val host: HookHost) {
         val gridCard = symbols.pullDownGridCardComposableMethod
         if (gridCard != null && mappings != null) {
             try {
+                val gridCardName = "${gridCard.declaringClass.name}.${gridCard.name}"
                 val blurArgIndex = mappings.gridCardBlurArgument
                 val clickReplacement = mappings.gridCardClickReplacement
                 host.hook(gridCard)
@@ -511,12 +547,21 @@ internal class FeedMediaHooks(private val host: HookHost) {
                         val args = chain.args.toTypedArray()
                         val gridDetailPostId = FeedPostMediaCache.beginGridDetailComposition(args.getOrNull(1) as? String)
                         if (gridDetailPostId != null) {
-                            host.logOnce("detailGridComposerBound", "Bound gsh.a for the selected grid post's full-screen media composition")
+                            host.logOnce(
+                                "detailGridComposerBound",
+                                "Bound pull-down grid card renderer ($gridCardName) for the selected grid post's full-screen media composition",
+                            )
                         }
                         if (FeedPostMediaCache.hasPendingGridPostForDetail()) {
-                            host.logOnce("pendingDetailGshSeen", "Selected-grid detail entered the gsh.a card hook")
+                            host.logOnce(
+                                "pendingDetailGridCardSeen",
+                                "Selected-grid detail entered the pull-down grid card hook ($gridCardName)",
+                            )
                         }
-                        host.logOnce("pullDownGridCardSeen", "gsh.a card renderer invoked; blur-gate argument index $blurArgIndex=${args[blurArgIndex]}")
+                        host.logOnce(
+                            "pullDownGridCardSeen",
+                            "Pull-down grid card renderer ($gridCardName) invoked; blur-gate argument index $blurArgIndex=${args[blurArgIndex]}",
+                        )
                         try {
                             var modified = false
                             if (clickReplacement != null) {
@@ -526,28 +571,35 @@ internal class FeedMediaHooks(private val host: HookHost) {
                                 ) {
                                     args[targetIndex] = args[sourceIndex]
                                     modified = true
-                                    host.logOnce("pullDownGridDetailsClick", "Bound gsh.a tile clicks to the details callback instead of the camera callback")
+                                    host.logOnce(
+                                        "pullDownGridDetailsClick",
+                                        "Bound pull-down grid card tile clicks to the details callback instead of the camera callback",
+                                    )
                                 }
                             }
                             if (args[blurArgIndex] == true) {
                                 args[blurArgIndex] = false
                                 modified = true
-                                host.logOnce("pullDownGridCardUnblur", "Disabled the gsh.a card blur gate at its local Compose rendering boundary")
+                                host.logOnce(
+                                    "pullDownGridCardUnblur",
+                                    "Disabled the pull-down grid card blur gate at its local Compose rendering boundary",
+                                )
                             }
                             if (modified) chain.proceed(args) else chain.proceed()
                         } finally {
                             FeedPostMediaCache.endGridDetailComposition()
                         }
                     }
-                host.info("Hooked the version-mapped gsh.a card renderer for local-only unblur")
+                host.info("Hooked the version-mapped pull-down grid card renderer ($gridCardName) for local-only unblur")
             } catch (error: Throwable) {
-                host.error("Could not hook the gsh.a card renderer", error)
+                host.error("Could not hook the pull-down grid card renderer", error)
             }
         }
 
         val gridMedia = symbols.pullDownGridMediaComposableMethod
         if (gridMedia != null && mappings != null) {
             try {
+                val gridMediaName = "${gridMedia.declaringClass.name}.${gridMedia.name}"
                 val composerType = Class.forName("androidx.compose.runtime.Composer", false, classLoader)
                 val functionType = mappings.type(HostClass.Function1, classLoader)
                 val disposableType = Class.forName("androidx.compose.runtime.DisposableEffectResult", false, classLoader)
@@ -566,11 +618,14 @@ internal class FeedMediaHooks(private val host: HookHost) {
                     .intercept { chain ->
                         val args = chain.args.toTypedArray()
                         if (FeedPostMediaCache.hasPendingGridPostForDetail()) {
-                            host.logOnce("pendingDetailMi6Seen", "Selected-grid detail entered the mi6.a media hook")
+                            host.logOnce(
+                                "pendingDetailDualMediaSeen",
+                                "Selected-grid detail entered the dual-media renderer hook ($gridMediaName)",
+                            )
                         }
                         host.logOnce(
                             "pullDownGridMediaSeen",
-                            "mi6.a media renderer invoked; isBlurred argument index 3=${if (args.size > 3) args[3] else "missing"}",
+                            "Dual-media renderer ($gridMediaName) invoked; isBlurred argument index 3=${if (args.size > 3) args[3] else "missing"}",
                         )
                         val detailPost = FeedPostMediaCache.composingGridDetailPost()
                             ?: args.getOrNull(0)?.let(FeedPostMediaCache::postForDualMedia)
@@ -578,7 +633,10 @@ internal class FeedMediaHooks(private val host: HookHost) {
                         val composer = args[detailComposerIndex]
                         if (args.size > 3 && args[3] == true) {
                             args[3] = false
-                            host.logOnce("pullDownGridMediaUnblur", "Disabled the mi6.a isBlurred gate at its local rendering boundary")
+                            host.logOnce(
+                                "pullDownGridMediaUnblur",
+                                "Disabled the dual-media renderer isBlurred gate at its local rendering boundary",
+                            )
                         }
                         val hasInlineDownload = inlineMediaComposition.get() == true
                         val frame = ComposeHookScope.push(composer) {
@@ -619,9 +677,9 @@ internal class FeedMediaHooks(private val host: HookHost) {
                             ComposeHookScope.pop(frame)
                         }
                     }
-                host.info("Hooked the version-mapped mi6.a media renderer for local-only unblur")
+                host.info("Hooked the version-mapped dual-media renderer ($gridMediaName) for local-only unblur")
             } catch (error: Throwable) {
-                host.error("Could not hook the mi6.a media renderer", error)
+                host.error("Could not hook the dual-media renderer", error)
             }
         }
     }
@@ -630,11 +688,13 @@ internal class FeedMediaHooks(private val host: HookHost) {
         val mappings = host.mappings ?: return
         val tileComposable = symbols?.homeGridPostTileComposableMethod
         if (tileComposable == null) {
-            host.info("Home-grid post unblur disabled: the version-mapped f3i tile composable was unresolved")
+            host.info("Home-grid post unblur disabled: the version-mapped home-grid tile composable was unresolved")
             return
         }
         try {
+            val tileRendererName = "${tileComposable.declaringClass.name}.${tileComposable.name}"
             val contract = mappings.homeGridTileContract(classLoader)
+            val tileClassName = contract.tileClass.name
             host.hook(tileComposable)
                 .setPriority(XposedInterface.PRIORITY_HIGHEST)
                 .setExceptionMode(XposedInterface.ExceptionMode.PASSTHROUGH)
@@ -643,7 +703,7 @@ internal class FeedMediaHooks(private val host: HookHost) {
                     val tile = args.getOrNull(0)
                     if (tile != null && contract.tileClass.isInstance(tile)) {
                         val wasBlurred = contract.blurredField.getBoolean(tile)
-                        host.logOnce("homeGridTileSeen", "Home-grid z89.b invoked; f3i.isBlurred=$wasBlurred")
+                        host.logOnce("homeGridTileSeen", "Home-grid tile renderer ($tileRendererName) invoked; $tileClassName.isBlurred=$wasBlurred")
                         if (wasBlurred) {
                             args[0] = contract.unblur(tile)
                             host.logOnce(
@@ -655,7 +715,7 @@ internal class FeedMediaHooks(private val host: HookHost) {
                     }
                     chain.proceed()
                 }
-            host.info("Hooked the version-mapped home-grid f3i tile renderer for local-only unblur")
+            host.info("Hooked the version-mapped home-grid tile renderer ($tileRendererName) for local-only unblur")
             installHomeGridDetailsClickHook(classLoader)
         } catch (error: Throwable) {
             host.error("Could not hook the home-grid post tile renderer", error)
@@ -723,10 +783,13 @@ internal class FeedMediaHooks(private val host: HookHost) {
             val optionsArgument = mapper.parameterTypes.indexOf(optionsContract.optionsClass)
             val blurModelRewriter = try {
                 mappings.feedBlurModelRewriter(classLoader)?.also {
-                    host.info("Resolved local om7-to-pm7 feed state rewriter")
+                    host.info(
+                        "Resolved local blurred-to-regular feed state rewriter " +
+                            "(${it.blurredStateClass.name} -> ${it.regularState.javaClass.name})",
+                    )
                 }
             } catch (error: Throwable) {
-                host.error("Could not resolve local om7-to-pm7 feed state rewriter", error)
+                host.error("Could not resolve local blurred-to-regular feed state rewriter", error)
                 null
             }
 
@@ -755,7 +818,9 @@ internal class FeedMediaHooks(private val host: HookHost) {
             }
 
             try {
-                for (ctor in mappings.postReactionsConstructors(classLoader)) {
+                val reactionConstructors = mappings.postReactionsConstructors(classLoader)
+                val reactionsClassName = reactionConstructors.firstOrNull()?.declaringClass?.name ?: "ReactionsUiState"
+                for (ctor in reactionConstructors) {
                     host.hook(ctor)
                         .setPriority(XposedInterface.PRIORITY_HIGHEST)
                         .setExceptionMode(XposedInterface.ExceptionMode.PASSTHROUGH)
@@ -766,7 +831,7 @@ internal class FeedMediaHooks(private val host: HookHost) {
                                 args[1] = true // canReactWithRealMoji
                                 host.logOnce(
                                     "universalReactionsEnabled",
-                                    "Universally enabled canSendMessage and canReactWithRealMoji on ReactionsUiState (lkg)",
+                                    "Universally enabled canSendMessage and canReactWithRealMoji on ReactionsUiState ($reactionsClassName)",
                                 )
                                 chain.proceed(args)
                             } else {
@@ -774,9 +839,9 @@ internal class FeedMediaHooks(private val host: HookHost) {
                             }
                         }
                 }
-                host.info("Hooked ReactionsUiState (lkg) constructor for universal interactions")
+                host.info("Hooked ReactionsUiState ($reactionsClassName) constructor for universal interactions")
             } catch (error: Throwable) {
-                host.error("Could not hook ReactionsUiState (lkg) constructor", error)
+                host.error("Could not hook ReactionsUiState constructor", error)
             }
 
             mappings.feedPostBlurSwitchInvoke(classLoader)?.let { blurSwitchInvoke ->
@@ -804,6 +869,9 @@ internal class FeedMediaHooks(private val host: HookHost) {
             }
 
             if (blurModelRewriter != null) {
+                val postClassName = blurModelRewriter.postClass.name
+                val blurredName = blurModelRewriter.blurredStateClass.name
+                val regularName = blurModelRewriter.regularState.javaClass.name
                 try {
                     host.hook(blurModelRewriter.postConstructor)
                         .setPriority(XposedInterface.PRIORITY_HIGHEST)
@@ -814,16 +882,18 @@ internal class FeedMediaHooks(private val host: HookHost) {
                                 args[5] = blurModelRewriter.regularState
                                 host.logOnce(
                                     "universalPostStateRegularized",
-                                    "Universally regularized rm7 post constructor state from om7 to pm7",
+                                    "Universally regularized HomeFeedPost ($postClassName) constructor state from Blurred ($blurredName) to Regular ($regularName)",
                                 )
                                 chain.proceed(args)
                             } else {
                                 chain.proceed()
                             }
                         }
-                    host.info("Hooked rm7 post constructor for universal om7-to-pm7 state regularization")
+                    host.info(
+                        "Hooked HomeFeedPost ($postClassName) constructor for universal blurred-to-regular state regularization",
+                    )
                 } catch (error: Throwable) {
-                    host.error("Could not hook rm7 post constructor", error)
+                    host.error("Could not hook HomeFeedPost ($postClassName) constructor", error)
                 }
             }
 
@@ -852,7 +922,7 @@ internal class FeedMediaHooks(private val host: HookHost) {
                                 val feedName = if (scopeTag == "other") "other feed route" else scopeTag
                                 host.logOnce(
                                     "blurredStateRegularized:$scopeTag",
-                                    "Mapped $feedName om7/Blurred post state to a local pm7/Regular state with empty reaction data",
+                                    "Mapped $feedName Blurred post state to a local Regular state with empty reaction data",
                                 )
                             }
                         } catch (error: Throwable) {
@@ -1028,7 +1098,8 @@ internal class FeedMediaHooks(private val host: HookHost) {
         val mappings = host.mappings ?: return
         try {
             val orientationMethod = mappings.mediaOrientationMethod(classLoader)
-                ?: throw NoSuchMethodException("mi6.c dual-media orientation renderer")
+                ?: throw NoSuchMethodException("Dual-media orientation renderer")
+            val orientationMethodName = "${orientationMethod.declaringClass.name}.${orientationMethod.name}"
             host.hook(orientationMethod)
                 .setPriority(XposedInterface.PRIORITY_HIGHEST)
                 .setExceptionMode(XposedInterface.ExceptionMode.PASSTHROUGH)
@@ -1036,7 +1107,7 @@ internal class FeedMediaHooks(private val host: HookHost) {
                     val args = chain.args
                     val postId = if (args.isNotEmpty()) FeedPostMediaCache.beginDualMediaComposition(args[0]) else null
                     if (postId != null) {
-                        // mi6.c's remembered state starts from this value; a separate eu callback tracks later taps.
+                        // The dual-media renderer's remembered state starts from this value; the flip-state callback tracks later taps.
                         FeedPostMediaCache.setComposingPrimaryDisplayed(args[mappings.mediaOrientationArgument] != true)
                     }
                     try {
@@ -1076,7 +1147,7 @@ internal class FeedMediaHooks(private val host: HookHost) {
                     }
                     result
                 }
-            host.info("Hooked mi6.c's current-side seed and its remembered tap-swap state for downloads")
+            host.info("Hooked dual-media orientation renderer ($orientationMethodName) and tap-swap state for downloads")
         } catch (error: Throwable) {
             host.error("Could not resolve the tap-swapped media selection; inline downloads will default to primary", error)
         }

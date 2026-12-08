@@ -21,6 +21,7 @@ import android.widget.TextView
 import dev.tqmane.befuck.R
 import dev.tqmane.befuck.archive.ArchiveAccounts
 import dev.tqmane.befuck.download.FeedPostMediaCache
+import dev.tqmane.befuck.download.ProactiveFeedSync
 import dev.tqmane.befuck.runtime.DailySync
 import dev.tqmane.befuck.symbols.ResolvedSymbols
 import java.lang.ref.WeakReference
@@ -75,6 +76,7 @@ internal object HomeFeedEntryOverlay {
         activeActivity = WeakReference(activity)
         FeedPostMediaCache.initialize(activity.applicationContext)
         if (symbols != null) ArchiveAccounts.refresh(activity, symbols, force = true)
+        ProactiveFeedSync.onForegroundResume(activity.applicationContext, activity.classLoader)
         DailySync.reconcile(activity.applicationContext)
         BeFakeLocationDialog.onActivityResume(activity)
         SavedPreviewSession.resume(activity)

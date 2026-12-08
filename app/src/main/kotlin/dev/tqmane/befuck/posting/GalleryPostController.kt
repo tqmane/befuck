@@ -356,7 +356,7 @@ object GalleryPostController {
     private fun processLifecycleOwner(classLoader: ClassLoader): Any {
         val lifecycleOwner = Class.forName("androidx.lifecycle.LifecycleOwner", false, classLoader)
         val processType = Class.forName("androidx.lifecycle.ProcessLifecycleOwner", false, classLoader)
-        // BeReal 3.98.0 R8-inlines the companion accessor but retains a static singleton field.
+        // R8 inlines the companion accessor on newer hosts while retaining a static singleton field.
         val singleton = processType.declaredFields.singleOrNull { field ->
             Modifier.isStatic(field.modifiers) && processType.isAssignableFrom(field.type)
         } ?: error("ProcessLifecycleOwner singleton unavailable")
@@ -365,6 +365,9 @@ object GalleryPostController {
         require(lifecycleOwner.isInstance(owner))
         return owner
     }
+
+    internal fun processCoroutineContext(classLoader: ClassLoader): Any =
+        coroutineContext(lifecycleScope(processLifecycleOwner(classLoader), classLoader))
 
     private fun coroutineContext(scope: Any): Any {
         val methods = HostReflection.allMethods(scope.javaClass)
@@ -437,7 +440,7 @@ object GalleryPostController {
 
     private fun isCoroutineSuspended(value: Any?): Boolean = value?.toString() == "COROUTINE_SUSPENDED"
 
-    private fun findCoroutineFailure(value: Any?): Throwable? {
+    internal fun findCoroutineFailure(value: Any?): Throwable? {
         if (value == null) return null
         val seen = Collections.newSetFromMap(IdentityHashMap<Any, Boolean>())
         val pending = ArrayDeque<Pair<Any, Int>>()

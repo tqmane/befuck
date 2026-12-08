@@ -4,6 +4,7 @@ import dev.tqmane.befuck.symbols.KnownMappings
 import dev.tqmane.befuck.symbols.HostClass
 import dev.tqmane.befuck.archive.ArchiveRepository
 import dev.tqmane.befuck.archive.ArchiveAccounts
+import dev.tqmane.befuck.runtime.RuntimeKnowledge
 import android.util.LruCache
 import android.content.Context
 import org.json.JSONObject
@@ -11,6 +12,7 @@ import dev.tqmane.befuck.symbols.FeedMediaSymbols
 import dev.tqmane.befuck.symbols.CorePostLocationSymbols
 import dev.tqmane.befuck.symbols.MapPlaceholderLocationSymbols
 import dev.tqmane.befuck.symbols.RemotePostLocationSymbols
+import java.lang.reflect.Modifier
 import java.net.URI
 import java.lang.ref.WeakReference
 import java.util.Collections
@@ -540,7 +542,7 @@ object FeedPostMediaCache {
     fun get(postId: String): FeedPostMedia? = withCache { cache.get(postId) }
         ?: runCatching { ArchiveRepository.get(ArchiveAccounts.snapshot().uid.orEmpty(), postId) }.getOrNull()
 
-    /** Field mapping checked against the 3.97.0 CorePost constructor, including database-loaded posts. */
+    /** Field mapping checked against the host CorePost constructor, including database-loaded posts. */
     @JvmStatic
     @JvmOverloads
     fun captureCorePost(model: Any?, symbols: FeedMediaSymbols? = null) {
@@ -562,13 +564,29 @@ object FeedPostMediaCache {
             val ownerUid = field(owner, "uid") as? String
             val moment = field(model, "c")
             val primaryModel = field(model, "d")
+            val secondaryModel = field(model, "e")
+            val btsClassName = KnownMappings.find(RuntimeKnowledge.versionName, RuntimeKnowledge.versionCode)
+                ?.className(HostClass.BtsMedia)
+            fun isBtsModel(value: Any?): Boolean {
+                if (value == null) return false
+                if (btsClassName != null) return value.javaClass.simpleName == btsClassName
+                val instanceFieldCount = value.javaClass.declaredFields.count { !Modifier.isStatic(it.modifiers) }
+                return instanceFieldCount == 3 &&
+                    media(value, bts = true)?.isVideo == true &&
+                    media(value, bts = false)?.isVideo == false
+            }
+            val btsMedia = when {
+                isBtsModel(primaryModel) -> media(primaryModel, bts = true)
+                isBtsModel(secondaryModel) -> media(secondaryModel, bts = true)
+                else -> null
+            }
             val captured = FeedPostMedia(id, field(model, "t")?.toString(), field(model, "k") as? String,
-                media(primaryModel), media(field(model, "e")), null, System.currentTimeMillis(),
+                media(primaryModel), media(secondaryModel), null, System.currentTimeMillis(),
                 (field(owner, "userName") as? String)?.takeIf { it.isNotBlank() } ?: ownerUid?.let(currentUsernames::get),
                 field(model, "u")?.toString(),
-                if (primaryModel?.javaClass?.simpleName == KnownMappings.current().className(HostClass.BtsMedia)) media(primaryModel, bts = true) else null, ownerUid,
+                btsMedia, ownerUid,
                 moment?.let { field(it, "a") as? String }, field(model, "o") as? Boolean)
-            if (captured.primary == null && captured.secondary == null) return
+            if (captured.primary == null && captured.secondary == null && captured.bts == null) return
             withCache {
                 if (ArchiveAccounts.snapshot() != scope) return@withCache
                 val location = symbols?.corePostLocationSymbols?.let { reader ->

@@ -22,7 +22,7 @@
     <string name="befuck_caption_hint">캡션 추가…</string>
     <string name="befuck_download_recent">저장한 게시물</string>
     <string name="befuck_download_title">저장한 게시물</string>
-    <string name="befuck_download_no_posts">아직 저장된 게시물이 없습니다. 홈으로 돌아가 피드를 스크롤해 불러오세요.</string>
+    <string name="befuck_download_no_posts">아직 저장된 게시물이 없습니다. 홈으로 돌아가 피드를 불러오면 자동으로 추가됩니다.</string>
     <string name="befuck_download_cached_count">%1$d개의 게시물 저장됨</string>
     <string name="befuck_download_post">게시물 %1$s</string>
     <string name="befuck_download_my_post">내 게시물 %1$s</string>

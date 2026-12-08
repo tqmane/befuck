@@ -5,7 +5,7 @@ import android.util.Log
 import dev.tqmane.befuck.archive.ArchiveAccounts
 import dev.tqmane.befuck.archive.ArchiveRepository
 import dev.tqmane.befuck.download.FeedPostMediaCache
-import dev.tqmane.befuck.posting.GalleryPostController
+import dev.tqmane.befuck.download.ProactiveFeedSync
 import dev.tqmane.befuck.symbols.ResolvedSymbols
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -16,8 +16,8 @@ import java.util.function.Consumer
 /**
  * Opt-in feed URL/metadata synchronization in the target's WorkManager process.
  *
- * The separate LSPosed APK cannot register a Worker in BeReal's manifest. BeReal
- * 3.98.0 also does not expose unique periodic WorkManager enqueue after R8.
+ * The separate LSPosed APK cannot register a Worker in BeReal's manifest, and
+ * R8-minified host builds do not expose unique periodic WorkManager enqueue.
  * Instead we schedule a uniquely named *one-time* DiagnosticsWorker and hook
  * only jobs carrying our private input marker. Each run schedules its successor
  * for three hours later, with alternating unique names to avoid KEEP of RUNNING work.
@@ -152,11 +152,11 @@ internal object DailySync {
             if (!enabled(app) || scope.uid.isNullOrEmpty() || scope != ArchiveAccounts.snapshot()) return failure("account_unavailable")
             val feedLatch = CountDownLatch(1)
             var feedLoaded = false
-            GalleryPostController.refreshHomeFeedInBackground(app, symbols.versionName, Consumer { loaded ->
+            ProactiveFeedSync.syncInBackground(app, symbols, scope, Consumer { loaded ->
                 feedLoaded = loaded
                 feedLatch.countDown()
             })
-            if (!feedLatch.await(100, TimeUnit.SECONDS)) return failure("feed_timeout")
+            if (!feedLatch.await(120, TimeUnit.SECONDS)) return failure("feed_timeout")
             if (!feedLoaded || scope != ArchiveAccounts.snapshot()) return failure("feed_unavailable")
 
             // Host deserializer hooks enqueue SQLite writes asynchronously.

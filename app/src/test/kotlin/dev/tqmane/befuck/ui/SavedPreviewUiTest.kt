@@ -185,4 +185,68 @@ class SavedPreviewUiTest {
         assertTrue(view(viewer,"viewer-play").isEnabled)
         viewer.dismiss();source.close();owner.pause().stop().destroy()
     }
+    @Test fun swipeDragTranslatesBothPagesAndAnimatesSnapOrReturn() {
+        val owner=Robolectric.buildActivity(Activity::class.java).setup();val activity=owner.get()
+        val source=FixturePreviewSource();val actions=PostMediaActions({ true }) { _,_,_ -> }
+        val viewer=SavedPostViewer(activity,activity.resources,post(),FeedMediaSelection.PRIMARY,source,actions,{ true }) {}
+        viewer.showViewer();layout(root(viewer),400,900)
+        val swipe=view(viewer,"viewer-swipe") as CameraSwipeFrame
+        val page0=view(viewer,"viewer-page-0")
+        val page1=view(viewer,"viewer-page-1")
+        assertTrue(swipe.width>0)
+        assertEquals(0f,page0.translationX,0.5f)
+        assertTrue("Adjacent page should start off-screen with a gap",page1.translationX>swipe.width.toFloat())
+
+        var now=SystemClock.uptimeMillis()
+        fun event(action:Int,x:Float,y:Float,stepMs:Long=16L)=MotionEvent.obtain(now,now.also { now+=stepMs },action,x,y,0)
+
+        // Small slow drag below threshold translates both pages during drag and snaps back on release.
+        event(MotionEvent.ACTION_DOWN,300f,200f,200L).let { swipe.onInterceptTouchEvent(it);it.recycle() }
+        event(MotionEvent.ACTION_MOVE,240f,202f,200L).let { assertTrue(swipe.onInterceptTouchEvent(it));it.recycle() }
+        event(MotionEvent.ACTION_MOVE,210f,202f,250L).let { swipe.onTouchEvent(it);it.recycle() }
+        assertTrue("Current page should track finger left",page0.translationX<0f)
+        assertTrue("Adjacent page should slide in from the right",page1.translationX<swipe.width.toFloat())
+        assertEquals(View.VISIBLE,page0.visibility)
+        assertEquals(View.VISIBLE,page1.visibility)
+        event(MotionEvent.ACTION_UP,210f,202f,250L).let { swipe.onTouchEvent(it);it.recycle() }
+        assertTrue(view(viewer,"viewer-side-PRIMARY").isSelected)
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(500))
+        assertEquals(0f,page0.translationX,0.5f)
+
+        // Drag past threshold switches immediately and settles smoothly onto page 1.
+        event(MotionEvent.ACTION_DOWN,340f,200f).let { swipe.onInterceptTouchEvent(it);it.recycle() }
+        event(MotionEvent.ACTION_MOVE,270f,202f).let { assertTrue(swipe.onInterceptTouchEvent(it));it.recycle() }
+        event(MotionEvent.ACTION_MOVE,120f,202f).let { swipe.onTouchEvent(it);it.recycle() }
+        event(MotionEvent.ACTION_UP,120f,202f).let { swipe.onTouchEvent(it);it.recycle() }
+        assertTrue(view(viewer,"viewer-side-SECONDARY").isSelected)
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(500))
+        assertTrue(swipe.width>0)
+        assertEquals(0f,page1.translationX,0.5f)
+        assertTrue("Outgoing page should settle off-screen left",page0.translationX<-swipe.width.toFloat())
+        viewer.dismiss();source.close();owner.pause().stop().destroy()
+    }
+    @Test fun buttonTapAnimatesBetweenCamerasAndResetsOutgoingZoom() {
+        val owner=Robolectric.buildActivity(Activity::class.java).setup();val activity=owner.get()
+        val source=FixturePreviewSource();val actions=PostMediaActions({ true }) { _,_,_ -> }
+        val viewer=SavedPostViewer(activity,activity.resources,post(),FeedMediaSelection.PRIMARY,source,actions,{ true }) {}
+        viewer.showViewer();layout(root(viewer),400,900)
+        val swipe=view(viewer,"viewer-swipe") as CameraSwipeFrame
+        val page0=view(viewer,"viewer-page-0")
+        val page1=view(viewer,"viewer-page-1")
+        val page0Photo=view(viewer,"viewer-photo") as PreviewPhotoView
+        // Double-tap to zoom page 0 before switching via the next button.
+        val t0=SystemClock.uptimeMillis()
+        for ((dt,action) in listOf(0L to MotionEvent.ACTION_DOWN,20L to MotionEvent.ACTION_UP,60L to MotionEvent.ACTION_DOWN,80L to MotionEvent.ACTION_UP)) {
+            MotionEvent.obtain(t0,t0+dt,action,200f,200f,0).let { page0Photo.onTouchEvent(it);it.recycle() }
+        }
+        assertTrue("Expected double-tap to zoom active photo",page0Photo.isZoomed)
+        view(viewer,"viewer-next").performClick()
+        assertTrue(view(viewer,"viewer-side-SECONDARY").isSelected)
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(500))
+        assertTrue(swipe.width>0)
+        assertEquals(0f,page1.translationX,0.5f)
+        assertTrue(page0.translationX<-swipe.width.toFloat())
+        assertFalse("Outgoing page zoom should reset after transition settles",page0Photo.isZoomed)
+        viewer.dismiss();source.close();owner.pause().stop().destroy()
+    }
 }

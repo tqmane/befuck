@@ -1,5 +1,24 @@
+import java.util.zip.CRC32
+
 plugins {
     id("com.android.application")
+}
+
+val symbolRevision: String = run {
+    val crc = CRC32()
+    val roots = listOf(
+        file("src/main/kotlin/dev/tqmane/befuck/symbols"),
+        file("src/main/assets/befuck"),
+    )
+    roots.flatMap { root ->
+        if (root.isDirectory) root.walkTopDown().filter { it.isFile }.toList() else emptyList()
+    }.sortedBy { it.relativeTo(projectDir).invariantSeparatorsPath }.forEach { input ->
+        crc.update(input.relativeTo(projectDir).invariantSeparatorsPath.toByteArray(Charsets.UTF_8))
+        crc.update(0)
+        crc.update(input.readBytes())
+        crc.update(0)
+    }
+    "%08x".format(crc.value)
 }
 
 android {
@@ -10,8 +29,13 @@ android {
         applicationId = "dev.tqmane.befuck"
         minSdk = 29
         targetSdk = 35
-        versionCode = 18
-        versionName = "0.9.3"
+        versionCode = 19
+        versionName = "0.9.4"
+        buildConfigField("String", "SYMBOL_REVISION", "\"$symbolRevision\"")
+    }
+
+    buildFeatures {
+        buildConfig = true
     }
 
     compileOptions {

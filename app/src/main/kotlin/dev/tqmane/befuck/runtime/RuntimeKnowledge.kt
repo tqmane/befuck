@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
 import dev.tqmane.befuck.symbols.BeRealSymbolResolver
+import dev.tqmane.befuck.symbols.FeedSyncSymbolResolver
 import dev.tqmane.befuck.symbols.HostMappings
 import dev.tqmane.befuck.symbols.KnownMappings
 import org.json.JSONArray
@@ -49,8 +50,9 @@ object RuntimeKnowledge {
         versionCode = code
         val settings = host.getSharedPreferences("befuck_runtime", Context.MODE_PRIVATE)
         prefs = settings
-        if (RuntimeSymbolCache.invalidateIfChanged(settings, RuntimeSymbolCache.identity(host.applicationInfo, module, name, code))) {
+        if (RuntimeSymbolCache.invalidateIfChanged(settings, RuntimeSymbolCache.identity(host, module, name, code))) {
             BeRealSymbolResolver.clearCache()
+            FeedSyncSymbolResolver.clearCache()
             Log.i(TAG, "Invalidated symbol signatures after an application update")
             event("symbols_invalidated", JSONObject())
         }
@@ -106,6 +108,7 @@ object RuntimeKnowledge {
         settings().all.keys.filter { it.startsWith(READERS) }.forEach(edit::remove)
         edit.commit()
         BeRealSymbolResolver.clearCache()
+        FeedSyncSymbolResolver.clearCache()
         event("symbols_cleared", JSONObject())
     }
 
@@ -120,6 +123,7 @@ object RuntimeKnowledge {
         settings().edit().clear().putLong("version_code", versionCode).putString("version_name", versionName)
             .putBoolean("force_scan", true).commit()
         BeRealSymbolResolver.clearCache()
+        FeedSyncSymbolResolver.clearCache()
         event("preferences_cleared", JSONObject())
     }
 
