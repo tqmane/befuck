@@ -14,6 +14,7 @@ object KnownMappings {
             3604882L -> KnownMappings31000
             3606462L -> KnownMappings31011
             3606719L -> KnownMappings31020
+            3607763L -> KnownMappings31030
             else -> return null
         }
         return mapping.takeIf { it.isKnownVersion(name, code) }
