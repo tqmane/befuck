@@ -1,12 +1,15 @@
 package dev.tqmane.befuck.download
 
+import android.content.pm.ApplicationInfo
 import dev.tqmane.befuck.archive.ArchiveAccounts
+import dev.tqmane.befuck.symbols.FeedSyncSymbolResolver
 import dev.tqmane.befuck.symbols.FeedSyncSymbols
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
@@ -29,8 +32,12 @@ class ProactiveFeedSyncTest {
     private interface FakeFlow
     private interface FakeContinuation
     private class FakeBridge(@JvmField var r: Int)
-    private class FakeResultSuccess(@JvmField val a: Any?)
-    private class FakeResultFailure(@JvmField val a: Any?)
+    private open class FakeResultBase
+    private class FakeResultSuccess(@JvmField val a: Any?) : FakeResultBase()
+    private class FakeResultFailure(@JvmField val a: Any?) : FakeResultBase()
+    private open class FakeOtherResultBase
+    private class FakeOtherSuccess(@JvmField val a: Any?) : FakeOtherResultBase()
+    private class FakeOtherFailure(@JvmField val a: Any?) : FakeOtherResultBase()
     private class FakeUseCase {
         fun fetchHomeFeed(trigger: FakeHomeFeedTrigger, cont: FakeContinuation): Any? = FakeResultSuccess(Unit)
         fun getContent(force: Boolean): FakeFlow = object : FakeFlow {}
@@ -472,5 +479,137 @@ class ProactiveFeedSyncTest {
         assertEquals("posts_missing_from_archive", outcome.reason)
         assertEquals(1, outcome.roomReadCount)
         assertEquals(1, outcome.missingCount)
+    }
+
+    @Test fun resolveResultPairDisambiguatesSharedSuperclassWhenMultipleSuccessClassesExist() {
+        // Mirrors hosts where multiple unrelated classes use "Success(value=" in toString().
+        val paired = FeedSyncSymbolResolver.resolveResultPair(
+            successes = listOf(FakeResultSuccess::class.java, FakeOtherSuccess::class.java),
+            failures = listOf(FakeResultFailure::class.java),
+        )
+        assertEquals(FakeResultSuccess::class.java to FakeResultFailure::class.java, paired)
+
+        // Unique failure without matching success still preserves failure detection.
+        val failureOnly = FeedSyncSymbolResolver.resolveResultPair(
+            successes = emptyList(),
+            failures = listOf(FakeResultFailure::class.java),
+        )
+        assertEquals(null to FakeResultFailure::class.java, failureOnly)
+
+        // Two distinct complete Success/Failure hierarchies stay safely unresolved instead of guessing.
+        val ambiguous = FeedSyncSymbolResolver.resolveResultPair(
+            successes = listOf(FakeResultSuccess::class.java, FakeOtherSuccess::class.java),
+            failures = listOf(FakeResultFailure::class.java, FakeOtherFailure::class.java),
+        )
+        assertEquals(null to null, ambiguous)
+    }
+
+    @Test fun feedSyncSymbolResolverIdentityStaysConsistentWhenBackgroundPassesNullModule() {
+        val hostApk = File.createTempFile("befuck-host-", ".apk").apply {
+            writeBytes(byteArrayOf(1, 2, 3, 4))
+            deleteOnExit()
+        }
+        val moduleApk = File.createTempFile("befuck-mod-", ".apk").apply {
+            writeBytes(byteArrayOf(5, 6, 7, 8))
+            deleteOnExit()
+        }
+        val hostInfo = ApplicationInfo().apply {
+            packageName = "com.bereal.ft"
+            sourceDir = hostApk.absolutePath
+        }
+        val moduleInfo = ApplicationInfo().apply {
+            packageName = "dev.tqmane.befuck"
+            sourceDir = moduleApk.absolutePath
+        }
+
+        FeedSyncSymbolResolver.resetForTesting()
+        try {
+            val startupIdentity = FeedSyncSymbolResolver.resolveIdentity(hostInfo, moduleInfo, "3.103.0", 3607763L)
+            FeedSyncSymbolResolver.clearCache()
+            val backgroundIdentity = FeedSyncSymbolResolver.resolveIdentity(hostInfo, null, "3.103.0", 3607763L)
+            assertEquals(startupIdentity, backgroundIdentity)
+        } finally {
+            FeedSyncSymbolResolver.resetForTesting()
+        }
+    }
+
+    @Test fun foregroundRequestQueuePreservesPreloadedFeedAndHasNoLostWakeup() {
+        val queue = ProactiveFeedSync.ForegroundRequestQueue<String>()
+        assertTrue(queue.enqueue("p1", "feed-1", "feed_observed"))
+        // A null-feed resume must not overwrite the pending preloaded feed or trigger.
+        assertFalse(queue.enqueue("p2", null, "foreground_resume"))
+
+        val first = queue.pollNextOrFinish()
+        assertNotNull(first)
+        assertEquals("p2", first!!.payload)
+        assertEquals("feed-1", first.preloadedFeed)
+        assertEquals("feed_observed", first.trigger)
+
+        // While still in-flight (before pollNextOrFinish returns null), a newer feed coalesces
+        // and must be returned on the next poll without spawning a second worker or losing wakeup.
+        assertFalse(queue.enqueue("p3", "feed-2", "feed_observed"))
+        assertFalse(queue.enqueue("p4", "feed-3", "feed_observed"))
+        val second = queue.pollNextOrFinish()
+        assertNotNull(second)
+        assertEquals("p4", second!!.payload)
+        assertEquals("feed-3", second.preloadedFeed)
+        assertEquals("feed_observed", second.trigger)
+
+        // Draining to idle transitions inFlight=false atomically; next enqueue dispatches again.
+        assertNull(queue.pollNextOrFinish())
+        assertTrue(queue.enqueue("p5", null, "foreground_resume"))
+        queue.releaseOnSubmitFailure()
+        assertTrue(queue.enqueue("p6", null, "foreground_resume"))
+        val afterRetry = queue.pollNextOrFinish()
+        assertEquals("p6", afterRetry?.payload)
+        assertNull(queue.pollNextOrFinish())
+    }
+
+    @Test fun postArchiveReadinessRequiresUsernameAndAnyMediaIncludingBtsOnly() {
+        val item = FeedMediaItem("https://cdn.example/media.webp", "image/webp", 100, 100)
+        assertFalse(ProactiveFeedSync.isPostArchiveReady(null))
+        assertFalse(
+            ProactiveFeedSync.isPostArchiveReady(
+                FeedPostMedia("p1", null, null, null, null, capturedAtMillis = 1L, username = "alice"),
+            ),
+        )
+        assertFalse(
+            ProactiveFeedSync.isPostArchiveReady(
+                FeedPostMedia("p2", null, null, item, null, capturedAtMillis = 1L, username = "   "),
+            ),
+        )
+        assertTrue(
+            ProactiveFeedSync.isPostArchiveReady(
+                FeedPostMedia("p3", null, null, item, null, capturedAtMillis = 1L, username = "alice"),
+            ),
+        )
+        assertTrue(
+            ProactiveFeedSync.isPostArchiveReady(
+                FeedPostMedia("p4", null, null, null, null, capturedAtMillis = 1L, username = "alice", bts = item),
+            ),
+        )
+    }
+
+    @Test fun explicitPostIdsAreDeduplicatedAndBlankEntriesFiltered() {
+        val scope = ArchiveAccounts.Scope("viewer-1", 9L)
+        val coordinator = ProactiveFeedSync.Coordinator(
+            clock = { 1_000L },
+            scopeProvider = { scope },
+            sleepBetweenReads = {},
+        )
+        val gateway = RecordingGateway(
+            roomPosts = linkedMapOf("post-1" to Any(), "post-2" to Any()),
+        )
+        val outcome = coordinator.execute(
+            gateway = gateway,
+            trigger = "account_catchup",
+            fetchRemoteFeed = false,
+            forceHydrate = false,
+            explicitPostIds = listOf("post-1", "", "   ", "post-1", "post-2"),
+            requiredScope = scope,
+        )
+        assertTrue(outcome.success)
+        assertEquals(2, outcome.feedPostCount)
+        assertEquals(listOf("post-1", "post-2"), gateway.roomReadIds)
     }
 }

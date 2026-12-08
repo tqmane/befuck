@@ -553,7 +553,7 @@ object FeedPostMediaCache {
                 field(model, "u")?.toString(),
                 btsMedia, ownerUid,
                 moment?.let { field(it, "a") as? String }, field(model, "o") as? Boolean)
-            if (captured.primary == null && captured.secondary == null) return
+            if (captured.primary == null && captured.secondary == null && captured.bts == null) return
             withCache {
                 if (ArchiveAccounts.snapshot() != scope) return@withCache
                 val location = symbols?.corePostLocationSymbols?.let { reader ->

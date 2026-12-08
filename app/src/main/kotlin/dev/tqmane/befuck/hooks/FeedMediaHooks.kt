@@ -135,7 +135,11 @@ internal class FeedMediaHooks(private val host: HookHost) {
                     val feed = chain.args.getOrNull(0)
                     val appContext = host.applicationContext
                     if (appContext != null && feed != null) {
-                        ProactiveFeedSync.onHomeFeedObserved(appContext, classLoader, feed)
+                        try {
+                            ProactiveFeedSync.onHomeFeedObserved(appContext, classLoader, feed)
+                        } catch (failure: Throwable) {
+                            host.info("Skipped proactive open-time feed sync trigger: ${failure.javaClass.simpleName}")
+                        }
                     }
                     result
                 }

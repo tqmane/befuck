@@ -126,14 +126,39 @@ class FeedSyncSymbols(
  */
 object FeedSyncSymbolResolver {
     private const val CACHE_KEY = "reader:feed-sync"
-    private const val SCHEMA = 1
+    private const val SCHEMA = 2
 
     @Volatile
     private var cachedSymbols: Pair<String, FeedSyncSymbols>? = null
 
+    @Volatile
+    private var lastModuleInfo: ApplicationInfo? = null
+
     @JvmStatic
     fun clearCache() {
         cachedSymbols = null
+    }
+
+    internal fun resetForTesting() {
+        cachedSymbols = null
+        lastModuleInfo = null
+    }
+
+    internal fun resolveIdentity(
+        hostInfo: ApplicationInfo,
+        module: ApplicationInfo?,
+        versionName: String?,
+        versionCode: Long,
+    ): String {
+        if (module != null) {
+            lastModuleInfo = module
+        }
+        val effectiveModule = module ?: lastModuleInfo
+        return if (effectiveModule != null) {
+            RuntimeSymbolCache.identity(hostInfo, effectiveModule, versionName, versionCode)
+        } else {
+            "${hostInfo.packageName}|$versionName|$versionCode"
+        }
     }
 
     @JvmStatic
@@ -147,11 +172,7 @@ object FeedSyncSymbolResolver {
         logger: Consumer<String>,
     ): FeedSyncSymbols? {
         val app = host.applicationContext ?: host
-        val identity = if (module != null) {
-            RuntimeSymbolCache.identity(app.applicationInfo, module, versionName, versionCode)
-        } else {
-            "${app.packageName}|$versionName|$versionCode"
-        }
+        val identity = resolveIdentity(app.applicationInfo, module, versionName, versionCode)
         cachedSymbols?.takeIf { it.first == identity }?.let { return it.second }
 
         KnownMappings.find(versionName, versionCode)?.feedSyncSymbols(loader)?.let { known ->
@@ -336,8 +357,21 @@ object FeedSyncSymbolResolver {
         )
     }.getOrNull()
 
+    internal fun resolveResultPair(
+        successes: List<Class<*>>,
+        failures: List<Class<*>>,
+    ): Pair<Class<*>?, Class<*>?> {
+        val sharedSuperPairs = failures.flatMap { failure ->
+            val base = failure.superclass?.takeIf { it != Any::class.java } ?: return@flatMap emptyList()
+            successes.filter { success -> success != failure && success.superclass == base }
+                .map { success -> success to failure }
+        }.distinct()
+        sharedSuperPairs.singleOrNull()?.let { return it }
+        return successes.singleOrNull() to failures.singleOrNull()
+    }
+
     private fun scan(bridge: DexKitBridge, loader: ClassLoader): Descriptor {
-        fun uniqueToStringClass(vararg anchors: String): Class<*> = bridge.findClass(
+        fun toStringClasses(vararg anchors: String): List<Class<*>> = bridge.findClass(
             FindClass.create().matcher(
                 ClassMatcher.create().methods(
                     MethodsMatcher.create().add(
@@ -355,7 +389,10 @@ object FeedSyncSymbolResolver {
                     MethodMatcher.create().name("toString").returnType(String::class.java).paramCount(0),
                 ),
             ).any { it.usingStrings.containsAll(anchors.toList()) }
-        }.distinctBy { it.descriptor }.single().getInstance(loader)
+        }.distinctBy { it.descriptor }
+            .mapNotNull { runCatching { it.getInstance(loader) }.getOrNull() }
+
+        fun uniqueToStringClass(vararg anchors: String): Class<*> = toStringClasses(*anchors).single()
 
         val homeFeedContentClass = uniqueToStringClass("HomeFeedContent(itemsIds=", ", trackingItems=")
         val itemsIdsField = instanceFields(homeFeedContentClass)
@@ -496,7 +533,12 @@ object FeedSyncSymbolResolver {
                 m.parameterTypes[1] == Boolean::class.javaPrimitiveType
         }?.accessible()
 
-        val continuationImplClass = fetchPostsMethod.parameterTypes[2]
+        val continuationImplClass = listOfNotNull(
+            fetchPostsMethod.parameterTypes.lastOrNull(),
+            fetchHomeFeedMethod?.parameterTypes?.lastOrNull(),
+            getCorePostByIdMethod.parameterTypes.lastOrNull(),
+        ).firstOrNull { !it.isInterface }
+            ?: error("Concrete coroutine ContinuationImpl parameter unavailable")
         val coroutineBridgeClass = bridge.findClass(
             FindClass.create().matcher(
                 ClassMatcher.create()
@@ -505,22 +547,18 @@ object FeedSyncSymbolResolver {
             ),
         ).mapNotNull { runCatching { it.getInstance(loader) }.getOrNull() }
             .first { cls ->
-                cls.declaredConstructors.any { it.parameterCount in 3..4 } &&
-                    instanceFields(cls).any { it.type == Int::class.javaPrimitiveType }
+                cls.declaredConstructors.any { ctor ->
+                    ctor.parameterCount in 3..4 && ctor.parameterTypes[0].isAssignableFrom(continuationInterface)
+                } && instanceFields(cls).any { it.type == Int::class.javaPrimitiveType }
             }
         val coroutineBridgeStateField = instanceFields(coroutineBridgeClass)
             .first { it.type == Int::class.javaPrimitiveType }
 
-        val resultSuccessClass = runCatching { uniqueToStringClass("Success(value=") }.getOrNull()
-        val resultFailureClass = resultSuccessClass?.superclass?.takeIf { it != Any::class.java }?.let { base ->
-            runCatching {
-                bridge.findClass(
-                    FindClass.create().matcher(
-                        ClassMatcher.create().superClass(base.name).usingStrings("Failure(value="),
-                    ),
-                ).mapNotNull { runCatching { it.getInstance(loader) }.getOrNull() }.distinctBy { it.name }.singleOrNull()
-            }.getOrNull()
-        }
+        val (resultSuccessClass, resultFailureClass) = runCatching {
+            val failures = toStringClasses("Failure(value=")
+            val successes = toStringClasses("Success(value=")
+            resolveResultPair(successes, failures)
+        }.getOrDefault(null to null)
 
         return Descriptor(
             stateHolderClass = stateHolderClass,

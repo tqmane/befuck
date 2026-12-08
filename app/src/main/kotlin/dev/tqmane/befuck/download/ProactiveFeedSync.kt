@@ -4,7 +4,6 @@ import android.content.Context
 import android.os.SystemClock
 import android.util.Log
 import dev.tqmane.befuck.archive.ArchiveAccounts
-import dev.tqmane.befuck.archive.ArchiveRepository
 import dev.tqmane.befuck.posting.GalleryPostController
 import dev.tqmane.befuck.runtime.RuntimeKnowledge
 import dev.tqmane.befuck.symbols.FeedMediaSymbols
@@ -140,7 +139,11 @@ object ProactiveFeedSync {
 
             if (!scopeStillValid()) return SyncOutcome(success = false, reason = "account_changed")
             val postIds = if (explicitPostIds != null) {
-                explicitPostIds.take(MAX_POSTS_PER_SYNC)
+                explicitPostIds.asSequence()
+                    .filter { it.isNotBlank() }
+                    .distinct()
+                    .take(MAX_POSTS_PER_SYNC)
+                    .toList()
             } else {
                 val feed = preloadedFeed ?: gateway.readHomeFeed()
                 if (feed == null) {
@@ -153,8 +156,10 @@ object ProactiveFeedSync {
                 return SyncOutcome(success = true, feedPostCount = 0)
             }
 
-            if (scopeProvider().uid.isNullOrBlank()) {
-                synchronized(stateLock) {
+            synchronized(stateLock) {
+                val currentScope = scopeProvider()
+                reconcileAccountLocked(currentScope)
+                if (currentScope.uid.isNullOrBlank()) {
                     preAccountPostIds = (preAccountPostIds + postIds).distinct().take(MAX_POSTS_PER_SYNC)
                 }
             }
@@ -314,14 +319,87 @@ object ProactiveFeedSync {
         }
     }
 
+    internal data class PendingForegroundRequest<T>(
+        val payload: T,
+        val preloadedFeed: Any?,
+        val trigger: String,
+    )
+
+    internal class ForegroundRequestQueue<T> {
+        private val lock = Any()
+        private var inFlight = false
+        private var pending: PendingForegroundRequest<T>? = null
+
+        /**
+         * Coalesce a foreground sync request while preserving an already-queued non-null
+         * HomeFeedContent snapshot against a subsequent null-feed resume request.
+         * Returns true when the caller must dispatch a drain worker.
+         */
+        fun enqueue(payload: T, preloadedFeed: Any?, trigger: String): Boolean = synchronized(lock) {
+            val current = pending
+            pending = if (preloadedFeed != null || current?.preloadedFeed == null) {
+                PendingForegroundRequest(payload, preloadedFeed, trigger)
+            } else {
+                current.copy(payload = payload)
+            }
+            if (inFlight) {
+                false
+            } else {
+                inFlight = true
+                true
+            }
+        }
+
+        /**
+         * Atomically claim the next pending request or transition to idle if none remain.
+         * Holding the lock across the empty check and `inFlight = false` prevents lost wakeups.
+         */
+        fun pollNextOrFinish(): PendingForegroundRequest<T>? = synchronized(lock) {
+            val next = pending
+            if (next != null) {
+                pending = null
+                next
+            } else {
+                inFlight = false
+                null
+            }
+        }
+
+        /**
+         * Called if a drain task exits abnormally. Returns true if another request is pending
+         * and the caller should resubmit a drain task.
+         */
+        fun resetAfterAbnormalExit(): Boolean = synchronized(lock) {
+            if (pending != null) {
+                true
+            } else {
+                inFlight = false
+                false
+            }
+        }
+
+        /** Called if submitting a drain task itself throws before execution starts. */
+        fun releaseOnSubmitFailure() = synchronized(lock) {
+            inFlight = false
+        }
+    }
+
+    private data class ForegroundPayload(
+        val app: Context,
+        val classLoader: ClassLoader,
+        val symbols: FeedSyncSymbols,
+    )
+
+    internal fun isPostArchiveReady(post: FeedPostMedia?): Boolean =
+        post != null &&
+            !post.username.isNullOrBlank() &&
+            (post.primary != null || post.secondary != null || post.bts != null)
+
     private val coordinator = Coordinator()
     private val executor = Executors.newSingleThreadExecutor { task ->
         Thread(task, "BeFuck-FeedSync").apply { isDaemon = true }
     }
-    private val foregroundInFlight = AtomicBoolean(false)
-    private val pendingForegroundRequested = AtomicBoolean(false)
-    private val pendingForegroundFeed = AtomicReference<Any?>(null)
-    private val pendingForegroundTrigger = AtomicReference<String>("feed_observed")
+    private val foregroundQueue = ForegroundRequestQueue<ForegroundPayload>()
 
     @Volatile private var syncSymbols: FeedSyncSymbols? = null
     @Volatile private var feedMediaSymbols: FeedMediaSymbols? = null
@@ -387,37 +465,43 @@ object ProactiveFeedSync {
         preloadedFeed: Any?,
         trigger: String,
     ) {
-        if (preloadedFeed != null) {
-            pendingForegroundFeed.set(preloadedFeed)
-            pendingForegroundTrigger.set(trigger)
-        } else if (pendingForegroundFeed.get() == null) {
-            pendingForegroundTrigger.set(trigger)
-        }
-        pendingForegroundRequested.set(true)
-        if (!foregroundInFlight.compareAndSet(false, true)) return
-        executor.execute {
-            try {
-                while (pendingForegroundRequested.getAndSet(false)) {
-                    val feed = pendingForegroundFeed.getAndSet(null)
-                    val currentTrigger = pendingForegroundTrigger.get()
-                    runForegroundSyncOnce(app, classLoader, symbols, feed, currentTrigger)
-                }
-            } finally {
-                foregroundInFlight.set(false)
-                if (pendingForegroundRequested.get() && foregroundInFlight.compareAndSet(false, true)) {
-                    executor.execute {
-                        try {
-                            while (pendingForegroundRequested.getAndSet(false)) {
-                                val feed = pendingForegroundFeed.getAndSet(null)
-                                val currentTrigger = pendingForegroundTrigger.get()
-                                runForegroundSyncOnce(app, classLoader, symbols, feed, currentTrigger)
-                            }
-                        } finally {
-                            foregroundInFlight.set(false)
+        val shouldDispatch = foregroundQueue.enqueue(
+            payload = ForegroundPayload(app, classLoader, symbols),
+            preloadedFeed = preloadedFeed,
+            trigger = trigger,
+        )
+        if (!shouldDispatch) return
+        submitForegroundDrain()
+    }
+
+    private fun submitForegroundDrain() {
+        try {
+            executor.execute {
+                var finishedCleanly = false
+                try {
+                    while (true) {
+                        val request = foregroundQueue.pollNextOrFinish()
+                        if (request == null) {
+                            finishedCleanly = true
+                            return@execute
                         }
+                        runForegroundSyncOnce(
+                            request.payload.app,
+                            request.payload.classLoader,
+                            request.payload.symbols,
+                            request.preloadedFeed,
+                            request.trigger,
+                        )
+                    }
+                } finally {
+                    if (!finishedCleanly && foregroundQueue.resetAfterAbnormalExit()) {
+                        submitForegroundDrain()
                     }
                 }
             }
+        } catch (failure: Throwable) {
+            foregroundQueue.releaseOnSubmitFailure()
+            throw failure
         }
     }
 
@@ -451,36 +535,41 @@ object ProactiveFeedSync {
             return
         }
         executor.execute {
-            val started = SystemClock.elapsedRealtime()
-            val outcome = runCatching {
-                val gateway = HostGateway(app, loader, symbols, feedMediaSymbols, resolvedSymbols.versionName)
-                coordinator.execute(
-                    gateway = gateway,
-                    trigger = "daily_sync",
-                    fetchRemoteFeed = symbols.canFetchRemoteHomeFeed,
-                    forceHydrate = true,
-                    requiredScope = scope,
-                )
-            }.getOrElse { failure ->
-                Log.w(TAG, "Background proactive feed sync threw (${failure.javaClass.simpleName})")
-                SyncOutcome(success = false, reason = failure.javaClass.simpleName)
+            var success = false
+            try {
+                val started = SystemClock.elapsedRealtime()
+                val outcome = runCatching {
+                    val gateway = HostGateway(app, loader, symbols, feedMediaSymbols, resolvedSymbols.versionName)
+                    coordinator.execute(
+                        gateway = gateway,
+                        trigger = "daily_sync",
+                        fetchRemoteFeed = symbols.canFetchRemoteHomeFeed,
+                        forceHydrate = true,
+                        requiredScope = scope,
+                    )
+                }.getOrElse { failure ->
+                    Log.w(TAG, "Background proactive feed sync threw (${failure.javaClass.simpleName})")
+                    SyncOutcome(success = false, reason = failure.javaClass.simpleName)
+                }
+                success = outcome.success
+                val elapsedMs = SystemClock.elapsedRealtime() - started
+                if (outcome.success) {
+                    Log.i(
+                        TAG,
+                        "Proactive sync complete trigger=daily_sync feedPosts=${outcome.feedPostCount} " +
+                            "hydrated=${outcome.hydratedCount} roomReads=${outcome.roomReadCount} elapsedMs=$elapsedMs",
+                    )
+                } else {
+                    Log.w(
+                        TAG,
+                        "Proactive sync incomplete trigger=daily_sync reason=${outcome.reason} " +
+                            "feedPosts=${outcome.feedPostCount} hydrated=${outcome.hydratedCount} " +
+                            "roomReads=${outcome.roomReadCount} missing=${outcome.missingCount} elapsedMs=$elapsedMs",
+                    )
+                }
+            } finally {
+                completion.accept(success)
             }
-            val elapsedMs = SystemClock.elapsedRealtime() - started
-            if (outcome.success) {
-                Log.i(
-                    TAG,
-                    "Proactive sync complete trigger=daily_sync feedPosts=${outcome.feedPostCount} " +
-                        "hydrated=${outcome.hydratedCount} roomReads=${outcome.roomReadCount} elapsedMs=$elapsedMs",
-                )
-            } else {
-                Log.w(
-                    TAG,
-                    "Proactive sync incomplete trigger=daily_sync reason=${outcome.reason} " +
-                        "feedPosts=${outcome.feedPostCount} hydrated=${outcome.hydratedCount} " +
-                        "roomReads=${outcome.roomReadCount} missing=${outcome.missingCount} elapsedMs=$elapsedMs",
-                )
-            }
-            completion.accept(outcome.success)
         }
     }
 
@@ -532,9 +621,8 @@ object ProactiveFeedSync {
         scope: ArchiveAccounts.Scope,
     ) {
         if (scope.uid.isNullOrBlank() || ArchiveAccounts.snapshot() != scope) return
-        val missingIds = postIds.filter { id ->
-            val saved = runCatching { ArchiveRepository.get(scope.uid, id) }.getOrNull()
-            saved == null || saved.username.isNullOrBlank()
+        val missingIds = postIds.filterNot { id ->
+            isPostArchiveReady(runCatching { FeedPostMediaCache.get(id) }.getOrNull())
         }
         if (missingIds.isEmpty()) return
         val started = SystemClock.elapsedRealtime()
@@ -549,11 +637,20 @@ object ProactiveFeedSync {
                 requiredScope = scope,
             )
             val elapsedMs = SystemClock.elapsedRealtime() - started
-            if (outcome.success && outcome.roomReadCount > 0) {
-                Log.i(
+            if (outcome.success) {
+                if (outcome.roomReadCount > 0) {
+                    Log.i(
+                        TAG,
+                        "Post-account Room catch-up complete feedPosts=${outcome.feedPostCount} " +
+                            "roomReads=${outcome.roomReadCount} elapsedMs=$elapsedMs",
+                    )
+                }
+            } else {
+                Log.w(
                     TAG,
-                    "Post-account Room catch-up complete feedPosts=${outcome.feedPostCount} " +
-                        "roomReads=${outcome.roomReadCount} elapsedMs=$elapsedMs",
+                    "Post-account Room catch-up incomplete reason=${outcome.reason} " +
+                        "feedPosts=${outcome.feedPostCount} roomReads=${outcome.roomReadCount} " +
+                        "missing=${outcome.missingCount} elapsedMs=$elapsedMs",
                 )
             }
         }.onFailure { failure ->
@@ -653,23 +750,21 @@ object ProactiveFeedSync {
         override fun observeCorePostIfNeeded(postId: String, corePost: Any?) {
             if (corePost == null) return
             val existing = FeedPostMediaCache.get(postId)
-            val alreadyComplete = existing != null &&
-                !existing.username.isNullOrBlank() &&
-                (existing.primary != null || existing.secondary != null || existing.bts != null)
-            if (alreadyComplete) return
+            val alreadyReady = isPostArchiveReady(existing)
+            val needsLocation = existing != null &&
+                existing.location == null &&
+                mediaSymbols?.corePostLocationSymbols?.hasLocationFieldValue(corePost) == true
+            if (alreadyReady && !needsLocation) return
             mediaSymbols?.corePostLocationSymbols?.let { reader ->
                 FeedPostMediaCache.captureCorePostModel(corePost, reader)
             }
-            if (KnownMappings.isSupportedVersion(versionName)) {
+            if (!alreadyReady && KnownMappings.isSupportedVersion(versionName)) {
                 FeedPostMediaCache.captureCorePost(corePost, mediaSymbols)
             }
         }
 
-        override fun isPostReadyInCache(postId: String): Boolean {
-            val existing = FeedPostMediaCache.get(postId) ?: return false
-            val hasMedia = existing.primary != null || existing.secondary != null || existing.bts != null
-            return hasMedia && !existing.username.isNullOrBlank()
-        }
+        override fun isPostReadyInCache(postId: String): Boolean =
+            isPostArchiveReady(FeedPostMediaCache.get(postId))
 
         private fun invokeSuspendBlocking(
             receiver: Any?,
