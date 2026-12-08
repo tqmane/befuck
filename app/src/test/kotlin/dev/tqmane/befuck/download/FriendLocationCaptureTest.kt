@@ -725,4 +725,89 @@ class FriendLocationCaptureTest {
         assertEquals(listOf("blocker-post", "prioritized-located-post", "no-loc-1", "no-loc-2", "no-loc-3"), callOrder)
         assertEquals(PostLocation(35.68, 139.76, false), FeedPostMediaCache.get("prioritized-located-post")!!.location)
     }
+
+    @Test fun friendsQueryStartedBeforeViewerResolutionAppliesWhenViewerResolvesMidQuery() {
+        ArchiveAccounts.invalidate()
+        val emptyScope = ArchiveAccounts.snapshot()
+        assertNull(emptyScope.uid)
+
+        val post = Post("mid-query-post", Owner("friend-mid", status = Relationship.Unknown), Point(35.68, 139.76))
+        FeedPostMediaCache.captureCorePostModel(post, locationSymbols)
+        FeedPostMediaCache.captureCorePost(post, null)
+
+        val token = FeedPostMediaCache.beginFriendSnapshot()
+        val viewerUid = "mid-query-viewer-${UUID.randomUUID()}"
+        ArchiveAccounts.accept(emptyScope.generation, viewerUid)
+        scope = ArchiveAccounts.snapshot()
+        assertNull(FeedPostMediaCache.get(post.a)!!.location)
+
+        FeedPostMediaCache.captureObservedFriendUids(viewerUid, emptyScope, token, setOf("friend-mid"))
+        assertEquals(PostLocation(35.68, 139.76, false), FeedPostMediaCache.get(post.a)!!.location)
+    }
+
+    @Test fun staleUnresolvedFriendsSnapshotCannotLeakAcrossInvalidationOrOverwriteNewerToken() {
+        ArchiveAccounts.invalidate()
+        val firstEmpty = ArchiveAccounts.snapshot()
+        val viewerUid = "stale-pending-viewer-${UUID.randomUUID()}"
+        val olderToken = FeedPostMediaCache.beginFriendSnapshot()
+        val newerToken = FeedPostMediaCache.beginFriendSnapshot()
+        FeedPostMediaCache.captureObservedFriendUids(viewerUid, firstEmpty, newerToken, emptySet())
+        FeedPostMediaCache.captureObservedFriendUids(viewerUid, firstEmpty, olderToken, setOf("friend-stale"))
+
+        val post = Post("stale-token-post", Owner("friend-stale", status = Relationship.Unknown), Point(35.68, 139.76))
+        FeedPostMediaCache.captureCorePostModel(post, locationSymbols)
+        FeedPostMediaCache.captureCorePost(post, null)
+
+        ArchiveAccounts.accept(firstEmpty.generation, viewerUid)
+        scope = ArchiveAccounts.snapshot()
+        assertNull(FeedPostMediaCache.get(post.a)!!.location)
+
+        ArchiveAccounts.invalidate()
+        val secondEmpty = ArchiveAccounts.snapshot()
+        val invalidatedToken = FeedPostMediaCache.beginFriendSnapshot()
+        FeedPostMediaCache.captureObservedFriendUids(viewerUid, secondEmpty, invalidatedToken, setOf("friend-old-gen"))
+
+        ArchiveAccounts.invalidate()
+        val thirdEmpty = ArchiveAccounts.snapshot()
+        val nextPost = Post("after-invalidate-post", Owner("friend-old-gen", status = Relationship.Unknown), Point(35.68, 139.76))
+        FeedPostMediaCache.captureCorePostModel(nextPost, locationSymbols)
+        FeedPostMediaCache.captureCorePost(nextPost, null)
+
+        ArchiveAccounts.accept(thirdEmpty.generation, viewerUid)
+        scope = ArchiveAccounts.snapshot()
+        assertNull(FeedPostMediaCache.get(nextPost.a)!!.location)
+    }
+
+    @Test fun overflowedPrefetchReplayPrioritizesLocatedCorePostsAheadOfLocationlessBacklog() {
+        val callOrder = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val useCase = MapUseCase().apply {
+            customResult = { id, _, _ ->
+                callOrder.add(id)
+                // Simulate Friends SQL completing on the first prefetch so the 70 locationless
+                // unknown-status posts skip immediately without waiting 70 * 300ms.
+                graph(emptySet(), observedScope = ArchiveAccounts.snapshot())
+                if (id == "located-after-70") Placeholder(id, true, 35.68, 139.76) else null
+            }
+        }
+        configurePrefetch(useCase)
+        ArchiveAccounts.invalidate()
+        val unverified = ArchiveAccounts.snapshot()
+        assertNull(unverified.uid)
+
+        for (i in 1..70) {
+            val backlogPost = Post("no-loc-overflow-$i", Owner("friend-none-$i", status = Relationship.Unknown), null)
+            FeedPostMediaCache.captureCorePostModel(backlogPost, locationSymbols)
+            FeedPostMediaCache.captureCorePost(backlogPost, symbols)
+        }
+        val located = Post("located-after-70", Owner("friend-loc", status = Relationship.Unknown), Point(12.34, 56.78))
+        FeedPostMediaCache.captureCorePostModel(located, locationSymbols)
+        FeedPostMediaCache.captureCorePost(located, symbols)
+
+        ArchiveAccounts.accept(unverified.generation, "overflow-viewer-${UUID.randomUUID()}")
+        scope = ArchiveAccounts.snapshot()
+        drainPrefetch()
+
+        assertEquals(listOf("located-after-70"), callOrder)
+        assertEquals(PostLocation(35.68, 139.76, false), FeedPostMediaCache.get("located-after-70")!!.location)
+    }
 }
