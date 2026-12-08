@@ -308,4 +308,169 @@ class ProactiveFeedSyncTest {
         assertEquals(listOf("post-early-1", "post-early-2"), pending)
         assertTrue(coordinator.consumePreAccountPostIds(scope).isEmpty())
     }
+
+    @Test fun missingRoomResultInNonemptyBatchReportsIncompleteAndRetriesOnNextSync() {
+        var now = 1_000L
+        val scope = ArchiveAccounts.Scope("viewer-1", 5L)
+        val coordinator = ProactiveFeedSync.Coordinator(
+            clock = { now },
+            scopeProvider = { scope },
+            sleepBetweenReads = {},
+        )
+        val gateway = RecordingGateway(
+            postIds = listOf("post-1", "post-2", "post-3"),
+            roomPosts = linkedMapOf("post-1" to Any(), "post-3" to Any()),
+        )
+
+        val first = coordinator.execute(
+            gateway = gateway,
+            trigger = "daily_sync",
+            fetchRemoteFeed = true,
+            forceHydrate = true,
+            requiredScope = scope,
+        )
+        assertFalse(first.success)
+        assertEquals("posts_missing_from_archive", first.reason)
+        assertEquals(3, first.feedPostCount)
+        assertEquals(3, first.hydratedCount)
+        assertEquals(2, first.roomReadCount)
+        assertEquals(1, first.missingCount)
+
+        // The missing post must not stay suppressed by cooldown on a subsequent foreground sync.
+        now += 5_000L
+        gateway.roomPosts["post-2"] = Any()
+        gateway.hydratedBatches.clear()
+        gateway.roomReadIds.clear()
+
+        val retry = coordinator.execute(
+            gateway = gateway,
+            trigger = "feed_observed",
+            fetchRemoteFeed = false,
+            forceHydrate = false,
+            preloadedFeed = "retry-feed",
+        )
+        assertTrue(retry.success)
+        assertEquals(0, retry.missingCount)
+        assertEquals(listOf(listOf("post-2")), gateway.hydratedBatches)
+        assertEquals(listOf("post-2"), gateway.roomReadIds)
+    }
+
+    @Test fun exhaustingRoomReadBudgetReportsIncompleteWhenUnreadPostsRemainMissing() {
+        var now = 10_000L
+        val scope = ArchiveAccounts.Scope("viewer-1", 6L)
+        val postIds = (1..40).map { "post-$it" }
+        val roomPosts = postIds.associateWith { Any() }.toMutableMap()
+        val coordinator = ProactiveFeedSync.Coordinator(
+            clock = { now },
+            scopeProvider = { scope },
+            sleepBetweenReads = { now += 900L },
+        )
+        val gateway = RecordingGateway(
+            postIds = postIds,
+            roomPosts = roomPosts,
+        )
+
+        // 30_000ms budget / 900ms per step -> 34 reads complete before clock exceeds deadline on index 34.
+        val outcome = coordinator.execute(
+            gateway = gateway,
+            trigger = "daily_sync",
+            fetchRemoteFeed = true,
+            forceHydrate = true,
+            requiredScope = scope,
+        )
+        assertFalse(outcome.success)
+        assertEquals("room_read_budget_exhausted", outcome.reason)
+        assertEquals(40, outcome.feedPostCount)
+        assertEquals(40, outcome.hydratedCount)
+        assertTrue("Expected partial Room reads before deadline", outcome.roomReadCount in 1 until 40)
+        assertEquals(40 - outcome.roomReadCount, outcome.missingCount)
+    }
+
+    @Test fun postsAlreadyCapturedByOtherHooksDoNotCauseFalseFailureOnMissingRoomOrBudgetExhaustion() {
+        var now = 10_000L
+        val scope = ArchiveAccounts.Scope("viewer-1", 7L)
+        val coordinator = ProactiveFeedSync.Coordinator(
+            clock = { now },
+            scopeProvider = { scope },
+            sleepBetweenReads = {},
+        )
+
+        // Subcase 1: Room lookup returns null for post-2, but another capture hook already archived it.
+        val missingRoomButArchived = RecordingGateway(
+            postIds = listOf("post-1", "post-2"),
+            roomPosts = linkedMapOf("post-1" to Any()),
+            readyInCache = linkedSetOf("post-2"),
+        )
+        val outcome1 = coordinator.execute(
+            gateway = missingRoomButArchived,
+            trigger = "daily_sync",
+            fetchRemoteFeed = true,
+            forceHydrate = true,
+            requiredScope = scope,
+        )
+        assertTrue(outcome1.success)
+        assertEquals(0, outcome1.missingCount)
+        assertEquals(1, outcome1.roomReadCount)
+        assertEquals(listOf("post-1", "post-2"), missingRoomButArchived.roomReadIds)
+
+        // Subcase 2: Budget expires before visiting the remaining posts, which were already captured
+        // by another hook (pre-existing or captured concurrently during the pass).
+        val postIds = (1..10).map { "p-$it" }
+        val budgetCoordinator = ProactiveFeedSync.Coordinator(
+            clock = { now },
+            scopeProvider = { scope },
+            sleepBetweenReads = { now += 16_000L },
+        )
+        val capturedByOtherHook = RecordingGateway(
+            postIds = postIds,
+            roomPosts = linkedMapOf("p-1" to Any(), "p-2" to Any()),
+            readyInCache = linkedSetOf("p-3", "p-4", "p-5", "p-6", "p-7", "p-8", "p-9"),
+        )
+        // Simulate another hook capturing p-10 asynchronously while p-2 is being read.
+        capturedByOtherHook.onStep = { step ->
+            if (step == "room:p-2") {
+                capturedByOtherHook.readyInCache += "p-10"
+            }
+        }
+        val outcome2 = budgetCoordinator.execute(
+            gateway = capturedByOtherHook,
+            trigger = "daily_sync",
+            fetchRemoteFeed = true,
+            forceHydrate = true,
+            requiredScope = scope,
+        )
+        assertTrue("Already-archived unread posts must not fail the run", outcome2.success)
+        assertEquals(0, outcome2.missingCount)
+        // Missing posts (p-1, p-2) were prioritized ahead of already-ready posts.
+        assertEquals(listOf("p-1", "p-2"), capturedByOtherHook.roomReadIds.take(2))
+    }
+
+    @Test fun nonNullRoomResultThatNeverBecomesArchiveReadyReportsIncomplete() {
+        val scope = ArchiveAccounts.Scope("viewer-1", 8L)
+        val coordinator = ProactiveFeedSync.Coordinator(
+            clock = { 1_000L },
+            scopeProvider = { scope },
+            sleepBetweenReads = {},
+        )
+        val uncapturedGateway = object : ProactiveFeedSync.Gateway {
+            override fun fetchRemoteHomeFeed(): Boolean = true
+            override fun readHomeFeed(): Any? = "feed"
+            override fun extractPostIds(homeFeed: Any?): List<String> = listOf("post-unusable")
+            override fun hydratePosts(postIds: List<String>): Boolean = true
+            override fun readCorePostFromRoom(postId: String): Any? = Any()
+            override fun observeCorePostIfNeeded(postId: String, corePost: Any?) = Unit
+            override fun isPostReadyInCache(postId: String): Boolean = false
+        }
+        val outcome = coordinator.execute(
+            gateway = uncapturedGateway,
+            trigger = "daily_sync",
+            fetchRemoteFeed = true,
+            forceHydrate = true,
+            requiredScope = scope,
+        )
+        assertFalse(outcome.success)
+        assertEquals("posts_missing_from_archive", outcome.reason)
+        assertEquals(1, outcome.roomReadCount)
+        assertEquals(1, outcome.missingCount)
+    }
 }

@@ -55,6 +55,7 @@ object ProactiveFeedSync {
         val feedPostCount: Int = 0,
         val hydratedCount: Int = 0,
         val roomReadCount: Int = 0,
+        val missingCount: Int = 0,
         val reason: String? = null,
     )
 
@@ -194,23 +195,40 @@ object ProactiveFeedSync {
             }
 
             val hydratedSet = idsToHydrate.toHashSet()
+            val pendingArchive = postIds.filterNotTo(LinkedHashSet()) { id -> gateway.isPostReadyInCache(id) }
             val idsToRead = if (forceHydrate) {
-                postIds
+                pendingArchive.toList() + postIds.filter { it !in pendingArchive }
             } else {
-                postIds.filter { id -> id in hydratedSet || !gateway.isPostReadyInCache(id) }
+                pendingArchive.toList() + postIds.filter { id -> id in hydratedSet && id !in pendingArchive }
             }
 
             var roomReadCount = 0
+            var budgetExhausted = false
             val readDeadline = clock() + ROOM_READ_BUDGET_MS
-            for (postId in idsToRead) {
-                if (!scopeStillValid()) return SyncOutcome(success = false, reason = "account_changed")
-                if (clock() > readDeadline) break
+            for ((index, postId) in idsToRead.withIndex()) {
+                if (!scopeStillValid()) {
+                    return SyncOutcome(
+                        success = false,
+                        feedPostCount = postIds.size,
+                        hydratedCount = hydratedCount,
+                        roomReadCount = roomReadCount,
+                        missingCount = pendingArchive.size,
+                        reason = "account_changed",
+                    )
+                }
+                if (clock() > readDeadline) {
+                    budgetExhausted = true
+                    break
+                }
                 val corePost = gateway.readCorePostFromRoom(postId)
                 if (corePost != null) {
                     gateway.observeCorePostIfNeeded(postId, corePost)
                     roomReadCount++
                 }
-                if (idsToRead.size > 1 && roomReadCount < idsToRead.size) {
+                if (gateway.isPostReadyInCache(postId)) {
+                    pendingArchive.remove(postId)
+                }
+                if (index < idsToRead.lastIndex) {
                     try {
                         sleepBetweenReads()
                     } catch (_: InterruptedException) {
@@ -220,11 +238,14 @@ object ProactiveFeedSync {
                             feedPostCount = postIds.size,
                             hydratedCount = hydratedCount,
                             roomReadCount = roomReadCount,
+                            missingCount = pendingArchive.size,
                             reason = "interrupted",
                         )
                     }
                 }
             }
+            // Re-check any remaining IDs in case another capture hook observed them during the pass.
+            pendingArchive.removeAll { id -> gateway.isPostReadyInCache(id) }
 
             if (!scopeStillValid()) {
                 return SyncOutcome(
@@ -232,8 +253,15 @@ object ProactiveFeedSync {
                     feedPostCount = postIds.size,
                     hydratedCount = hydratedCount,
                     roomReadCount = roomReadCount,
+                    missingCount = pendingArchive.size,
                     reason = "account_changed",
                 )
+            }
+
+            if (pendingArchive.isNotEmpty()) {
+                synchronized(stateLock) {
+                    pendingArchive.forEach(hydratedAt::remove)
+                }
             }
 
             if (hydrationFailed && fetchRemoteFeed) {
@@ -242,7 +270,24 @@ object ProactiveFeedSync {
                     feedPostCount = postIds.size,
                     hydratedCount = hydratedCount,
                     roomReadCount = roomReadCount,
+                    missingCount = pendingArchive.size,
                     reason = "hydrate_failed",
+                )
+            }
+
+            if (pendingArchive.isNotEmpty()) {
+                val reason = when {
+                    hydrationFailed -> "hydrate_failed"
+                    budgetExhausted -> "room_read_budget_exhausted"
+                    else -> "posts_missing_from_archive"
+                }
+                return SyncOutcome(
+                    success = false,
+                    feedPostCount = postIds.size,
+                    hydratedCount = hydratedCount,
+                    roomReadCount = roomReadCount,
+                    missingCount = pendingArchive.size,
+                    reason = reason,
                 )
             }
 
@@ -251,6 +296,7 @@ object ProactiveFeedSync {
                 feedPostCount = postIds.size,
                 hydratedCount = hydratedCount,
                 roomReadCount = roomReadCount,
+                missingCount = 0,
             )
         }
 
@@ -431,7 +477,7 @@ object ProactiveFeedSync {
                     TAG,
                     "Proactive sync incomplete trigger=daily_sync reason=${outcome.reason} " +
                         "feedPosts=${outcome.feedPostCount} hydrated=${outcome.hydratedCount} " +
-                        "roomReads=${outcome.roomReadCount} elapsedMs=$elapsedMs",
+                        "roomReads=${outcome.roomReadCount} missing=${outcome.missingCount} elapsedMs=$elapsedMs",
                 )
             }
             completion.accept(outcome.success)
@@ -469,7 +515,8 @@ object ProactiveFeedSync {
                 Log.w(
                     TAG,
                     "Proactive sync incomplete trigger=$trigger reason=${outcome.reason} " +
-                        "feedPosts=${outcome.feedPostCount} elapsedMs=$elapsedMs",
+                        "feedPosts=${outcome.feedPostCount} roomReads=${outcome.roomReadCount} " +
+                        "missing=${outcome.missingCount} elapsedMs=$elapsedMs",
                 )
             }
         } catch (failure: Throwable) {
