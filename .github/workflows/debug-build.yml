@@ -44,6 +44,12 @@ jobs:
           log-accepted-android-sdk-licenses: false
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
+      - name: Cache Robolectric android-all dependencies
+        uses: actions/cache@v6
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ runner.os }}-${{ hashFiles('app/build.gradle.kts') }}
+          restore-keys: robolectric-${{ runner.os }}-
       - name: Verify reproducible vendored icons
         run: |
           python3 checks/export_tabler.py
