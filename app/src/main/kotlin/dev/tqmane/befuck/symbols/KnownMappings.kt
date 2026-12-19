@@ -15,6 +15,7 @@ object KnownMappings {
             3606462L -> KnownMappings31011
             3606719L -> KnownMappings31020
             3607763L -> KnownMappings31030
+            3609504L -> KnownMappings31040
             else -> return null
         }
         return mapping.takeIf { it.isKnownVersion(name, code) }
@@ -32,7 +33,7 @@ object KnownMappings {
     // StartupLauncher runs before Application.attach supplies PackageInfo.
     @JvmStatic
     fun protectedRuntime(loader: ClassLoader): HostMappings? =
-        listOf(KnownMappings3970, KnownMappings3971, KnownMappings31020, KnownMappings31030)
+        listOf(KnownMappings3970, KnownMappings3971, KnownMappings31020, KnownMappings31030, KnownMappings31040)
             .singleOrNull { mapping -> mapping.lifecycleBindings.firstOrNull()?.isPresent(loader) == true }
 }
 

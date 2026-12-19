@@ -81,6 +81,20 @@ class HostPairIpProgramTest {
         assertEquals(32, program.stringPools.map { it.valueArrayOffset }.toSet().size)
     }
 
+    @Test
+    fun knownMappings31040HasConsistentProtectedRuntimeDefinition() {
+        val mapping = KnownMappings.find("3.104.0", 3609504L)
+        assertNotNull(mapping)
+        requireNotNull(mapping)
+        assertTrue(mapping.requiresRuntimeRecovery)
+        assertEquals(11, mapping.lifecycleBindings.size)
+        val program = requireNotNull(mapping.hostPairIpProgram)
+        assertEquals(32, program.stringPools.size)
+        assertEquals(32, program.stringPools.map { it.owner }.toSet().size)
+        assertEquals(32, program.stringPools.map { it.fieldArrayOffset }.toSet().size)
+        assertEquals(32, program.stringPools.map { it.valueArrayOffset }.toSet().size)
+    }
+
     private data class SyntheticProgram(
         val blob: ByteArray,
         val dexOffset: Int,

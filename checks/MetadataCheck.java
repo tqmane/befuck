@@ -37,6 +37,7 @@ public final class MetadataCheck {
         check31011Mapping();
         check31020Mapping();
         check31030Mapping();
+        check31040Mapping();
         checkSmsRequestPayload();
         checkSmsCompatibility();
         checkTextFieldFocusMapping();
@@ -551,6 +552,56 @@ public final class MetadataCheck {
         assert mapping.resolveNativeAdComposable(absent) == null;
     }
 
+    private static void check31040Mapping() throws Exception {
+        var mapping = KnownMappings.find("3.104.0", 3609504L);
+        assert mapping != null : "Missing 3.104.0 mapping";
+        assert KnownMappings.isSupportedVersion("3.104.0", 3609504L);
+        assert !mapping.isKnownVersion("3.104.0", 3609505L);
+        for (var role : HostClass.values()) {
+            if (role != HostClass.GridCardAction && role != HostClass.FeedPostRemoteModel && role != HostClass.SponsoredPostState)
+                assert !mapping.className(role).isBlank() : role;
+        }
+        for (var role : HostMethod.values()) assert !mapping.methodName(role).isBlank() : role;
+        assert mapping.getMediaFlipBranch() == 4;
+        assert mapping.getGridClickBranch() == 13;
+        assert mapping.getGridCardBlurArgument() == 13;
+        assert mapping.getHomeFeedPostFieldCount() == 13;
+        assert mapping.className(HostClass.HomeFeedPost).equals("jg8");
+        assert mapping.className(HostClass.BlurredPostState).equals("gg8");
+        assert mapping.className(HostClass.RegularPostState).equals("hg8");
+        assert mapping.className(HostClass.PostViewState).equals("ig8");
+        assert mapping.getRequiresRuntimeRecovery();
+        assert mapping.getLifecycleBindings().size() == 11;
+        assert mapping.getHostPairIpProgram() != null
+                && mapping.getHostPairIpProgram().getStringPools().size() == 32;
+        assert mapping.getSigningCertificateSha256() != null;
+        assert mapping.repackagedLicenseCheck(MetadataCheck.class.getClassLoader()) == null;
+        var loader = MetadataCheck.class.getClassLoader();
+        var sponsored = mapping.sponsoredFeedFields(loader);
+        var card = new g6i();
+        card.e = new b6i();
+        assert sponsored.size() == 1 && sponsored.get(0).get(card) == card.e;
+        var absent = new ClassLoader(null) {};
+        assert mapping.feedPostBlurSwitchInvoke(absent) == null;
+        assert mapping.feedSyncSymbols(absent) == null;
+        assert mapping.resolvePullDownGridCardComposable(absent) == null;
+        assert mapping.resolvePullDownGridMediaComposable(absent) == null;
+        assert mapping.postMapSymbols(absent) == null;
+        var selector = mapping.resolveFeedAdSelector(loader);
+        assert selector != null : "3.104.0 ad selector mapping missing";
+        assert selector.getDeclaringClass() == ab8.class && selector.getName().equals("d");
+        assert selector.getReturnType() == zp.class && selector.getParameterTypes()[0] == br.class;
+        assert selector.invoke(new ab8(), new br()) instanceof zp;
+        assert mapping.resolveFeedAdSelector(absent) == null;
+        var ad = mapping.resolveNativeAdComposable(loader);
+        assert ad != null : "3.104.0 native Compose ad mapping missing";
+        assert ad.getDeclaringClass() == p10.class && ad.getName().equals("a");
+        assert ad.getParameterCount() == 12 && ad.getReturnType() == Void.TYPE;
+        assert ad.getParameterTypes()[0] == hjf.class;
+        assert ad.getParameterTypes()[6] == androidx.compose.ui.Modifier.class;
+        assert mapping.resolveNativeAdComposable(absent) == null;
+    }
+
     private static void checkRepackagedLicenseCompatibility() throws Exception {
         var loader = MetadataCheck.class.getClassLoader();
         assert LEGACY.repackagedLicenseCheck(loader) == null : "Never alter original 3.97.0 license behavior";
@@ -681,6 +732,23 @@ class f10 {
 }
 class mzh { public hzh e; public boolean h; }
 class hzh {}
+
+// 3.104.0 ad selector returns zp for br placement; p10 renders hjf ad cards; g6i.e is b6i.
+class ab8 { public zp d(br placement) { return new zp(); } }
+class br {}
+class zp {}
+class hjf {}
+interface pp9 {}
+class p10 {
+    public static void a(hjf state, pp9 action1, pp9 action2, pp9 action3, pp9 action4, pp9 action5,
+                         androidx.compose.ui.Modifier modifier, androidx.compose.ui.graphics.Shape shape,
+                         androidx.compose.runtime.internal.ComposableLambdaImpl content,
+                         androidx.compose.runtime.Composer composer, int flags, int flags2) {
+        throw new AssertionError("Resolving a renderer must not execute it");
+    }
+}
+class g6i { public b6i e; public boolean h; }
+class b6i {}
 
 class AdManagerViewFixture extends com.google.android.gms.ads.BaseAdView {}
 class OrdinaryAdViewNamedFixture {}
