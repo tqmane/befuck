@@ -85,7 +85,7 @@ class FeedSyncSymbols(
                 val value = itemTypeField.get(item)
                 (value as? Enum<*>)?.name ?: value?.toString()
             }.getOrNull()
-            if (typeName != "Post") continue
+            if (!FeedSyncSymbolResolver.enumNameMatches(typeName, "Post")) continue
             val id = runCatching { itemIdField.get(item) as? String }.getOrNull()
                 ?.takeIf { it.isNotBlank() && it.length <= 512 && !it.startsWith("berealLocal") }
                 ?: continue
@@ -627,11 +627,18 @@ object FeedSyncSymbolResolver {
         )
     }
 
+    internal fun enumNameMatches(actual: String?, expected: String): Boolean {
+        if (actual == null) return false
+        return actual.replace("_", "").equals(expected.replace("_", ""), ignoreCase = true)
+    }
+
     private fun findEnumConstant(type: Class<*>, name: String): Any? {
-        type.enumConstants?.firstOrNull { (it as? Enum<*>)?.name == name }?.let { return it }
+        type.enumConstants?.firstOrNull { enumNameMatches((it as? Enum<*>)?.name, name) }?.let { return it }
         return runCatching {
             val values = type.getDeclaredMethod("values").apply { isAccessible = true }.invoke(null) as? Array<*>
-            values?.firstOrNull { (it as? Enum<*>)?.name == name || it?.toString() == name }
+            values?.firstOrNull {
+                enumNameMatches((it as? Enum<*>)?.name, name) || enumNameMatches(it?.toString(), name)
+            }
         }.getOrNull()
     }
 
