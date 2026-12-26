@@ -34,7 +34,7 @@ jobs:
     timeout-minutes: 30
     env:
       MODEL_ID: ${{ vars.CORALBRICKS_MODEL || 'deepseek-v4.1-flash-abliterated-value' }}
-      EFFORT_LEVEL: ${{ vars.CORALBRICKS_EFFORT || 'high' }}
+      EFFORT_LEVEL: ${{ vars.CORALBRICKS_EFFORT || 'max' }}
     steps:
       - name: Check review configuration
         id: config
@@ -90,7 +90,7 @@ jobs:
         run: |
           set -euo pipefail
           curl -fsSL https://www.coralbricks.ai/downloads/coralbricks-codex-models.json \
-            | jq --arg m "$MODEL_ID" '.models[0].slug = $m' \
+            | jq --arg m "$MODEL_ID" --arg e "$EFFORT_LEVEL" '.models[0].slug = $m | .models[0].default_reasoning_level = $e' \
             > /tmp/coralbricks-models.json
           chmod 644 /tmp/coralbricks-models.json
 

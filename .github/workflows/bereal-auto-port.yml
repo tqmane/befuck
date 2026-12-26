@@ -42,7 +42,7 @@ jobs:
     timeout-minutes: 90
     env:
       MODEL_ID: ${{ vars.CORALBRICKS_MODEL || 'deepseek-v4.1-flash-abliterated-value' }}
-      EFFORT_LEVEL: ${{ vars.CORALBRICKS_EFFORT || 'high' }}
+      EFFORT_LEVEL: ${{ vars.CORALBRICKS_EFFORT || 'max' }}
       # Official BeReal Google Play signing certificate SHA-256 (matches KnownMappings*.signingCertificateSha256).
       DEFAULT_BEREAL_CERT_SHA256: '2efdbd738f3fdae901ecb96ead2d7b9b1ee6d2ceab911bdf7b1a3df812f3cfc4'
     steps:
@@ -221,7 +221,7 @@ jobs:
         run: |
           set -euo pipefail
           curl -fsSL https://www.coralbricks.ai/downloads/coralbricks-codex-models.json \
-            | jq --arg m "$MODEL_ID" '.models[0].slug = $m' \
+            | jq --arg m "$MODEL_ID" --arg e "$EFFORT_LEVEL" '.models[0].slug = $m | .models[0].default_reasoning_level = $e' \
             > /tmp/coralbricks-models.json
           chmod 644 /tmp/coralbricks-models.json
 
