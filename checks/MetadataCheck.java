@@ -38,6 +38,7 @@ public final class MetadataCheck {
         check31020Mapping();
         check31030Mapping();
         check31040Mapping();
+        check31051Mapping();
         checkSmsRequestPayload();
         checkSmsCompatibility();
         checkTextFieldFocusMapping();
@@ -602,6 +603,85 @@ public final class MetadataCheck {
         assert mapping.resolveNativeAdComposable(absent) == null;
     }
 
+    private static void check31051Mapping() throws Exception {
+        var mapping = KnownMappings.find("3.105.1", 3611068L);
+        assert mapping != null : "Missing 3.105.1 mapping";
+        assert KnownMappings.isSupportedVersion("3.105.1", 3611068L);
+        assert !mapping.isKnownVersion("3.105.1", 3611069L);
+        assert KnownMappings.find("3.105.1", 3611069L) == null;
+        assert KnownMappings.find("3.104.0", 3611068L) == null;
+        assert KnownMappings.find("3.105.2", 3611068L) == null;
+        assert KnownMappings.find(null, 3611068L) == null;
+        for (var role : HostClass.values()) {
+            if (role != HostClass.GridCardAction && role != HostClass.FeedPostRemoteModel && role != HostClass.SponsoredPostState)
+                assert !mapping.className(role).isBlank() : role;
+        }
+        for (var role : HostMethod.values()) assert !mapping.methodName(role).isBlank() : role;
+        assert mapping.getMediaFlipBranch() == 4;
+        assert mapping.getGridClickBranch() == 13;
+        assert mapping.getGridCardBlurArgument() == 13;
+        assert mapping.getHomeFeedPostFieldCount() == 13;
+        assert mapping.className(HostClass.HomeFeedPost).equals("ef8");
+        assert mapping.className(HostClass.BlurredPostState).equals("bf8");
+        assert mapping.className(HostClass.RegularPostState).equals("cf8");
+        assert mapping.className(HostClass.PostViewState).equals("df8");
+        assert mapping.className(HostClass.PostFeedState).equals("y2i");
+        assert mapping.className(HostClass.SponsoredPost).equals("t2i");
+        assert mapping.className(HostClass.FeedBlurOptions).equals("le8");
+        assert mapping.className(HostClass.HomeFeedMapper).equals("sd8");
+        assert mapping.className(HostClass.HomeFeed).equals("rha");
+        assert mapping.className(HostClass.CorePost).equals("is5");
+        assert mapping.className(HostClass.User).equals("xsp");
+        assert mapping.className(HostClass.PostSender).equals("pnm");
+        assert mapping.className(HostClass.PostRepository).equals("t9f");
+        assert mapping.className(HostClass.UnsentPostRepository).equals("yl7");
+        assert mapping.className(HostClass.UnsentPost).equals("jgp");
+        assert mapping.className(HostClass.CreatePostContinuation).equals("n9f");
+        assert mapping.className(HostClass.UploadFailure).equals("CompressionTooBigException");
+        assert mapping.className(HostClass.CameraOriginParser).equals("v7o");
+        assert mapping.className(HostClass.SecondaryCameraOriginParser).equals("kin");
+        assert mapping.className(HostClass.CameraViewModel).equals("hw2");
+        assert mapping.className(HostClass.LocationRepository).equals("yec");
+        assert mapping.className(HostClass.Function0).equals("yn9");
+        assert mapping.className(HostClass.Function1).equals("co9");
+        assert mapping.className(HostClass.Function2).equals("eo9");
+        assert mapping.getRequiresRuntimeRecovery();
+        assert mapping.getLifecycleBindings().size() == 11;
+        assert mapping.getHostPairIpProgram() != null
+                && mapping.getHostPairIpProgram().getStringPools().size() == 32;
+        assert mapping.getSigningCertificateSha256() != null;
+        assert mapping.repackagedLicenseCheck(MetadataCheck.class.getClassLoader()) == null;
+        var loader = MetadataCheck.class.getClassLoader();
+        var sponsored = mapping.sponsoredFeedFields(loader);
+        var card = new y2i();
+        card.e = new t2i();
+        assert sponsored.size() == 1 && sponsored.get(0).get(card) == card.e;
+        var sms = mapping.smsRequestConstructor(loader);
+        assert sms != null && sms.getDeclaringClass() == anl.class;
+        var provider = mapping.resolveCurrentUserProvider(loader);
+        assert provider.getFirst() == lx9.class && provider.getSecond() != null;
+        var absent = new ClassLoader(null) {};
+        assert mapping.feedPostBlurSwitchInvoke(absent) == null;
+        assert mapping.feedSyncSymbols(absent) == null;
+        assert mapping.resolvePullDownGridCardComposable(absent) == null;
+        assert mapping.resolvePullDownGridMediaComposable(absent) == null;
+        assert mapping.postMapSymbols(absent) == null;
+        var selector = mapping.resolveFeedAdSelector(loader);
+        assert selector != null : "3.105.1 ad selector mapping missing";
+        assert selector.getDeclaringClass() == t98.class && selector.getName().equals("d");
+        assert selector.getReturnType() == kp.class && selector.getParameterTypes()[0] == cs.class;
+        assert selector.invoke(new t98(), new cs()) instanceof kp;
+        assert mapping.resolveFeedAdSelector(absent) == null;
+        var ad = mapping.resolveNativeAdComposable(loader);
+        assert ad != null : "3.105.1 native Compose ad mapping missing";
+        assert ad.getDeclaringClass() == o20.class && ad.getName().equals("a");
+        assert ad.getParameterCount() == 13 && ad.getReturnType() == Void.TYPE;
+        assert ad.getParameterTypes()[0] == ggf.class;
+        assert ad.getParameterTypes()[6] == androidx.compose.ui.Modifier.class;
+        assert ad.getParameterTypes()[7] == yn9.class;
+        assert mapping.resolveNativeAdComposable(absent) == null;
+    }
+
     private static void checkRepackagedLicenseCompatibility() throws Exception {
         var loader = MetadataCheck.class.getClassLoader();
         assert LEGACY.repackagedLicenseCheck(loader) == null : "Never alter original 3.97.0 license behavior";
@@ -749,6 +829,41 @@ class p10 {
 }
 class g6i { public b6i e; public boolean h; }
 class b6i {}
+
+// 3.105.1 ad selector returns kp for cs placement; o20 renders ggf ad cards; y2i.e is t2i.
+class t98 { public kp d(cs placement) { return new kp(); } }
+class cs {}
+class kp {}
+class ggf {}
+interface yn9 {}
+class o20 {
+    public static void a(ggf state, yn9 action1, yn9 action2, yn9 action3, yn9 action4, yn9 action5,
+                         androidx.compose.ui.Modifier modifier, yn9 action7,
+                         androidx.compose.ui.graphics.Shape shape,
+                         androidx.compose.runtime.internal.ComposableLambdaImpl content,
+                         androidx.compose.runtime.Composer composer, int flags, int flags2) {
+        throw new AssertionError("Resolving a renderer must not execute it");
+    }
+}
+class y2i { public t2i e; }
+class t2i {}
+
+// 3.105.1 SMS request and current-user provider reflection fixtures.
+class anl {
+    private String deviceId, stableDeviceId, phoneNumber;
+    private java.util.List<?> tokens;
+    anl(String deviceId, String stableDeviceId, String phoneNumber, java.util.ArrayList<?> tokens) {
+        this.deviceId = deviceId;
+        this.stableDeviceId = stableDeviceId;
+        this.phoneNumber = phoneNumber;
+        this.tokens = tokens;
+    }
+}
+interface il5 {
+    void resumeWith(Object value);
+    Object getContext();
+}
+class lx9 { public Object a(il5 continuation) { return null; } }
 
 class AdManagerViewFixture extends com.google.android.gms.ads.BaseAdView {}
 class OrdinaryAdViewNamedFixture {}
