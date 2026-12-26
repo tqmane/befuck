@@ -47,6 +47,10 @@ jobs:
     permissions:
       contents: read
       issues: write
+    outputs:
+      created: ${{ steps.detect.outputs.created }}
+      version: ${{ steps.detect.outputs.version }}
+      issue_number: ${{ steps.detect.outputs.issue_number }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -55,6 +59,20 @@ jobs:
         with:
           python-version: '3.12'
       - name: Check Google Play and open an issue for a new release
+        id: detect
         env:
           GH_TOKEN: ${{ github.token }}
         run: python checks/check_bereal_update.py --create-issue
+
+  auto-port:
+    if: needs.check.outputs.created == 'true'
+    needs: check
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    uses: ./.github/workflows/bereal-auto-port.yml
+    with:
+      version: ${{ needs.check.outputs.version }}
+      issue_number: ${{ needs.check.outputs.issue_number }}
+    secrets: inherit

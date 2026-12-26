@@ -1,0 +1,356 @@
+name: Auto Port & Review BeReal Update
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Target BeReal version (e.g. 3.105.0)'
+        required: true
+        type: string
+      issue_number:
+        description: 'Tracking issue number to link (e.g. 45)'
+        required: false
+        type: string
+      allow_version_mismatch:
+        description: 'Continue even if Google Play serves a newer version than inputs.version'
+        required: false
+        default: false
+        type: boolean
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+      issue_number:
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+# Share the single-flight queue with pr-review.yml for CoralBricks Subscription (max-in-flight = 1).
+concurrency:
+  group: coralbricks-sub
+  cancel-in-progress: false
+
+jobs:
+  port-and-review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      MODEL_ID: ${{ vars.CORALBRICKS_MODEL || 'deepseek-v4.1-flash-abliterated-value' }}
+      EFFORT_LEVEL: ${{ vars.CORALBRICKS_EFFORT || 'max' }}
+      # Official BeReal Google Play signing certificate SHA-256 (matches KnownMappings*.signingCertificateSha256).
+      DEFAULT_BEREAL_CERT_SHA256: '2efdbd738f3fdae901ecb96ead2d7b9b1ee6d2ceab911bdf7b1a3df812f3cfc4'
+    steps:
+      - name: Validate inputs and required secrets
+        id: gate
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_ISSUE: ${{ inputs.issue_number || '' }}
+          EVENT_NAME: ${{ github.event_name }}
+          HAS_CORAL: ${{ secrets.CORALBRICKS_API_KEY != '' && 'true' || 'false' }}
+          HAS_EMAIL: ${{ secrets.GPLAY_EMAIL != '' && 'true' || 'false' }}
+          HAS_AAS: ${{ secrets.GPLAY_AAS_TOKEN != '' && 'true' || 'false' }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$INPUT_VERSION" =~ ^[0-9]+(\.[0-9]+)+([-+][0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Invalid target version format: $INPUT_VERSION"
+            exit 1
+          fi
+          if [[ -n "$INPUT_ISSUE" && ! "$INPUT_ISSUE" =~ ^[0-9]+$ ]]; then
+            echo "::error::Invalid issue_number: $INPUT_ISSUE"
+            exit 1
+          fi
+          missing=()
+          [[ "$HAS_CORAL" == "true" ]] || missing+=("CORALBRICKS_API_KEY")
+          [[ "$HAS_EMAIL" == "true" ]] || missing+=("GPLAY_EMAIL")
+          [[ "$HAS_AAS" == "true" ]] || missing+=("GPLAY_AAS_TOKEN")
+          if (( ${#missing[@]} > 0 )); then
+            msg="Missing repository secrets for auto-port: ${missing[*]}"
+            if [[ "$EVENT_NAME" == "workflow_call" ]]; then
+              echo "::warning::$msg (skipping automated port; run manually after configuring secrets)"
+              echo "ready=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "::error::$msg"
+            exit 1
+          fi
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v7
+        if: steps.gate.outputs.ready == 'true'
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Python
+        if: steps.gate.outputs.ready == 'true'
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Set up JDK
+        if: steps.gate.outputs.ready == 'true'
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        if: steps.gate.outputs.ready == 'true'
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-37.0 build-tools;36.0.0'
+          log-accepted-android-sdk-licenses: false
+
+      - name: Set up Gradle
+        if: steps.gate.outputs.ready == 'true'
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Cache Robolectric android-all dependencies
+        if: steps.gate.outputs.ready == 'true'
+        uses: actions/cache@v6
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ runner.os }}-${{ hashFiles('app/build.gradle.kts') }}
+          restore-keys: robolectric-${{ runner.os }}-
+
+      # Isolated from the AI step: Google Play credentials live only in a mode-0600 temp file
+      # during this step and are wiped immediately on exit.
+      - name: Download BeReal arm64-v8a APK, verify certificate, and decompile
+        id: apk
+        if: steps.gate.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GPLAY_EMAIL: ${{ secrets.GPLAY_EMAIL }}
+          GPLAY_AAS_TOKEN: ${{ secrets.GPLAY_AAS_TOKEN }}
+          CERT_OVERRIDE: ${{ vars.BEREAL_CERT_SHA256 || '' }}
+          EXPECTED_VERSION: ${{ inputs.version }}
+          ALLOW_MISMATCH: ${{ inputs.allow_version_mismatch && 'true' || 'false' }}
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/bereal
+          mkdir -p /tmp/bereal/dl /tmp/bereal/splits "$RUNNER_TEMP/tools"
+
+          gh release download --repo EFForg/apkeep --pattern 'apkeep-x86_64-unknown-linux-gnu' -D "$RUNNER_TEMP/tools" --clobber
+          chmod +x "$RUNNER_TEMP/tools/apkeep-x86_64-unknown-linux-gnu"
+          gh release download --repo skylot/jadx --pattern 'jadx-[0-9]*.zip' -D "$RUNNER_TEMP/tools" --clobber
+          unzip -q "$RUNNER_TEMP/tools"/jadx-[0-9]*.zip -d "$RUNNER_TEMP/jadx"
+
+          umask 077
+          apkeep_ini="$RUNNER_TEMP/apkeep.ini"
+          trap 'rm -f "$apkeep_ini"' EXIT
+          aas_token="$GPLAY_AAS_TOKEN"
+          if [[ "$aas_token" == Aas_et/* ]]; then
+            aas_token="aas_et/${aas_token#Aas_et/}"
+          fi
+          cat > "$apkeep_ini" <<EOF
+          [google]
+          email = ${GPLAY_EMAIL}
+          aas_token = ${aas_token}
+          EOF
+
+          "$RUNNER_TEMP/tools/apkeep-x86_64-unknown-linux-gnu" \
+            -a com.bereal.ft \
+            -d google-play \
+            -i "$apkeep_ini" \
+            --accept-tos \
+            -o split_apk=true,locale=ja_JP,timezone=Asia/Tokyo \
+            /tmp/bereal/dl
+          rm -f "$apkeep_ini"
+
+          while IFS= read -r -d '' bundle; do
+            unzip -q "$bundle" -d /tmp/bereal/dl/unpacked
+          done < <(find /tmp/bereal/dl -maxdepth 2 \( -name '*.apks' -o -name '*.xapk' \) -print0)
+
+          base_apk=""
+          while IFS= read -r -d '' candidate; do
+            if unzip -l "$candidate" | grep -q ' classes\.dex$'; then
+              base_apk="$candidate"
+            else
+              cp "$candidate" "/tmp/bereal/splits/$(basename "$candidate")"
+            fi
+          done < <(find /tmp/bereal/dl -type f -name '*.apk' -print0)
+
+          if [[ -z "$base_apk" ]]; then
+            echo "::error::Failed to locate base APK containing classes.dex"
+            exit 1
+          fi
+          cp "$base_apk" /tmp/bereal/base.apk
+
+          build_tools="$ANDROID_HOME/build-tools/36.0.0"
+          expected_cert="${CERT_OVERRIDE:-$DEFAULT_BEREAL_CERT_SHA256}"
+          expected_cert="${expected_cert//:/}"
+          expected_cert="${expected_cert,,}"
+          actual_cert=$("$build_tools/apksigner" verify --print-certs /tmp/bereal/base.apk \
+            | awk '/Signer #1 certificate SHA-256 digest:/ {print tolower($NF)}')
+          actual_cert="${actual_cert//:/}"
+          if [[ -z "$actual_cert" || "$actual_cert" != "$expected_cert" ]]; then
+            echo "::error::APK certificate SHA-256 mismatch (got '$actual_cert', expected '$expected_cert')"
+            exit 1
+          fi
+
+          badging=$("$build_tools/aapt2" dump badging /tmp/bereal/base.apk)
+          ver_name=$(sed -n "s/.*versionName='\([^']*\)'.*/\1/p" <<<"$badging" | head -n 1)
+          ver_code=$(sed -n "s/.*versionCode='\([^']*\)'.*/\1/p" <<<"$badging" | head -n 1)
+          if [[ -z "$ver_name" || -z "$ver_code" ]]; then
+            echo "::error::Could not extract versionName/versionCode from base.apk"
+            exit 1
+          fi
+          echo "Verified official BeReal APK: versionName=$ver_name versionCode=$ver_code"
+          if [[ "$ver_name" != "$EXPECTED_VERSION" && "$ALLOW_MISMATCH" != "true" ]]; then
+            echo "::error::Fetched version '$ver_name' does not match requested '$EXPECTED_VERSION'"
+            exit 1
+          fi
+
+          store_epoch=$(PYTHONPATH=checks python3 -c "import check_bereal_update as c; s=c.fetch_listing(); print(s['updated'] if s['version']=='$ver_name' else '')" 2>/dev/null || true)
+
+          "$RUNNER_TEMP/jadx/bin/jadx" --no-res -d /tmp/bereal/jadx /tmp/bereal/base.apk || true
+          chmod -R a+rX /tmp/bereal
+
+          echo "ver_name=$ver_name" >> "$GITHUB_OUTPUT"
+          echo "ver_code=$ver_code" >> "$GITHUB_OUTPUT"
+          echo "store_epoch=$store_epoch" >> "$GITHUB_OUTPUT"
+
+      - name: Prepare CoralBricks 1M context model catalog
+        if: steps.gate.outputs.ready == 'true'
+        run: |
+          set -euo pipefail
+          curl -fsSL https://www.coralbricks.ai/downloads/coralbricks-codex-models.json \
+            | jq --arg m "$MODEL_ID" --arg e "$EFFORT_LEVEL" '.models[0].slug = $m | .models[0].default_reasoning_level = $e' \
+            > /tmp/coralbricks-models.json
+          chmod 644 /tmp/coralbricks-models.json
+
+      - name: Run DeepSeek porting agent via Codex Action
+        id: port_agent
+        if: steps.gate.outputs.ready == 'true'
+        uses: openai/codex-action@v1.11
+        env:
+          TARGET_VERSION: ${{ steps.apk.outputs.ver_name }}
+          VER_CODE: ${{ steps.apk.outputs.ver_code }}
+          STORE_UPDATED_EPOCH: ${{ steps.apk.outputs.store_epoch }}
+        with:
+          openai-api-key: ${{ secrets.CORALBRICKS_API_KEY }}
+          responses-api-endpoint: https://inference.coralbricks.ai/v1/responses
+          model: ${{ env.MODEL_ID }}
+          effort: ${{ env.EFFORT_LEVEL }}
+          sandbox: danger-full-access
+          safety-strategy: drop-sudo
+          codex-args: '-c model_catalog_json="/tmp/coralbricks-models.json"'
+          prompt-file: .github/prompts/bereal-port.md
+          allow-bots: true
+
+      - name: Enforce repository hygiene and full build verification
+        if: steps.gate.outputs.ready == 'true'
+        run: |
+          set -euo pipefail
+          if [[ -z "$(git status --porcelain)" ]]; then
+            echo "::error::Porting agent produced no repository changes"
+            exit 1
+          fi
+          forbidden=$(git status --porcelain | awk '{print $NF}' | grep -Ei '\.(apk|apks|xapk|dex|so|jar|keystore|jks|ini)$' || true)
+          if [[ -n "$forbidden" ]]; then
+            echo "::error::Forbidden binary or credential files detected in workspace:"
+            echo "$forbidden"
+            exit 1
+          fi
+          python3 checks/export_tabler.py
+          git diff --exit-code -- app/src/main/kotlin/dev/tqmane/befuck/ui/TablerIcon.kt app/src/main/res/drawable
+          python3 checks/check_known_strings.py
+          python3 checks/check_room_schema.py
+          python3 -m unittest discover -s checks -p 'test_*.py' -v
+          bash ./gradlew --no-daemon --continue :app:assembleDebug :app:checkModule :app:testDebugUnitTest :app:lintDebug
+
+      - name: Push branch and open or update Pull Request
+        id: pr
+        if: steps.gate.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VER_NAME: ${{ steps.apk.outputs.ver_name }}
+          VER_CODE: ${{ steps.apk.outputs.ver_code }}
+          ISSUE_NUM: ${{ inputs.issue_number || '' }}
+          PORT_SUMMARY: ${{ steps.port_agent.outputs.final-message }}
+        run: |
+          set -euo pipefail
+          branch="feat/bereal-${VER_NAME}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$branch"
+          git add -A
+          git commit -m "feat: add support for BeReal version ${VER_NAME} (${VER_CODE})"
+          base_branch="${GITHUB_BASE_REF:-main}"
+          remote_url="https://x-access-token:${GH_TOKEN}@github.com/${GH_REPO}.git"
+          git push --force "$remote_url" "HEAD:refs/heads/${branch}"
+          head_sha=$(git rev-parse HEAD)
+
+          body_file="$RUNNER_TEMP/pr-body.md"
+          trap 'rm -f "$body_file"' EXIT
+          {
+            printf 'BeReal `%s` (`%s`) への自動シンボル追従 PR です。\n\n' "$VER_NAME" "$VER_CODE"
+            if [[ -n "$ISSUE_NUM" ]]; then
+              printf 'Closes #%s\n\n' "$ISSUE_NUM"
+            fi
+            if [[ -n "$PORT_SUMMARY" ]]; then
+              printf '### エージェント実行サマリ\n\n%s\n' "$PORT_SUMMARY"
+            fi
+          } > "$body_file"
+
+          existing_pr=$(gh pr list --head "$branch" --state open --json number -q '.[0].number // empty')
+          if [[ -n "$existing_pr" ]]; then
+            gh pr edit "$existing_pr" \
+              --title "feat: add support for BeReal version ${VER_NAME} (${VER_CODE})" \
+              --body-file "$body_file"
+            pr_num="$existing_pr"
+          else
+            pr_url=$(gh pr create \
+              --base "$base_branch" \
+              --head "$branch" \
+              --title "feat: add support for BeReal version ${VER_NAME} (${VER_CODE})" \
+              --body-file "$body_file")
+            pr_num="${pr_url##*/}"
+          fi
+          echo "pr_number=$pr_num" >> "$GITHUB_OUTPUT"
+          echo "head_sha=$head_sha" >> "$GITHUB_OUTPUT"
+
+      # Runs sequentially right after PR creation so CoralBricks Subscription stays at parallel=1
+      # and works even though GITHUB_TOKEN PR creation does not trigger pull_request workflows.
+      - name: Run second-pass DeepSeek code review
+        id: review
+        if: steps.gate.outputs.ready == 'true' && steps.pr.outputs.pr_number != ''
+        uses: openai/codex-action@v1.11
+        env:
+          REVIEW_BASE_SHA: origin/main
+          REVIEW_HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
+        with:
+          openai-api-key: ${{ secrets.CORALBRICKS_API_KEY }}
+          responses-api-endpoint: https://inference.coralbricks.ai/v1/responses
+          model: ${{ env.MODEL_ID }}
+          effort: ${{ env.EFFORT_LEVEL }}
+          sandbox: read-only
+          safety-strategy: drop-sudo
+          codex-args: '-c model_catalog_json="/tmp/coralbricks-models.json"'
+          prompt-file: .github/prompts/pr-review.md
+          allow-bots: true
+
+      - name: Post second-pass review comment on PR
+        if: steps.gate.outputs.ready == 'true' && steps.pr.outputs.pr_number != '' && steps.review.outputs.final-message != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ steps.pr.outputs.pr_number }}
+          HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
+          REVIEW_BODY: ${{ steps.review.outputs.final-message }}
+        run: |
+          set -euo pipefail
+          comment_file="$RUNNER_TEMP/auto-port-review.md"
+          trap 'rm -f "$comment_file"' EXIT
+          {
+            printf '### DeepSeek Second-Pass Review (`%s` @ `%.7s`)\n\n' "$MODEL_ID" "$HEAD_SHA"
+            printf '%s\n' "$REVIEW_BODY"
+          } > "$comment_file"
+          gh pr comment "$PR_NUMBER" --body-file "$comment_file"

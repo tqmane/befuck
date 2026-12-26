@@ -58,6 +58,19 @@ def version_key(version):
     return tuple(int(part) for part in core.split(".")), (0, suffix) if suffix else (1, "")
 
 
+def write_github_output(created, version="", issue_number=""):
+    output_path = os.environ.get("GITHUB_OUTPUT")
+    if not output_path:
+        return
+    lines = [
+        f"created={'true' if created else 'false'}\n",
+        f"version={version}\n",
+        f"issue_number={issue_number}\n",
+    ]
+    with open(output_path, "a", encoding="utf-8") as handle:
+        handle.writelines(lines)
+
+
 def ensure_issue(current, repository, token, run_url):
     marker = f"<!-- bereal-google-play:{current['version']} -->"
     legacy_prefix = f"<!-- bereal-google-play:{current['version']}:"
@@ -94,9 +107,11 @@ def main():
     print("Google Play: " + json.dumps(current))
     if version_key(current["version"]) <= version_key(baseline["version"]):
         print("No new version since the monitoring baseline.")
+        write_github_output(False)
         return
     if not args.create_issue:
         print("Update detected (read-only; pass --create-issue to report it).")
+        write_github_output(False, version=current["version"])
         return
     repository = os.environ["GITHUB_REPOSITORY"]
     if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository):
@@ -104,8 +119,14 @@ def main():
     run_id = os.environ["GITHUB_RUN_ID"]
     if not run_id.isdecimal():
         raise ValueError("Invalid GITHUB_RUN_ID")
-    print(ensure_issue(current, repository, os.environ["GH_TOKEN"],
-                       f"https://github.com/{repository}/actions/runs/{run_id}"))
+    outcome = ensure_issue(current, repository, os.environ["GH_TOKEN"],
+                           f"https://github.com/{repository}/actions/runs/{run_id}")
+    print(outcome)
+    if outcome.startswith("Created:"):
+        match = re.search(r"/issues/([0-9]+)\s*$", outcome)
+        write_github_output(True, version=current["version"], issue_number=match.group(1) if match else "")
+    else:
+        write_github_output(False, version=current["version"])
 
 
 if __name__ == "__main__":

@@ -1,6 +1,8 @@
 import json
 import os
+from pathlib import Path
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -90,6 +92,36 @@ class PlayUpdateCheckTest(unittest.TestCase):
                 patch.dict(os.environ, {"GITHUB_REPOSITORY": "example/repo", "GITHUB_RUN_ID": "123", "GH_TOKEN": "synthetic-token"}):
             check.main()
             create.assert_called_once()
+
+    def test_writes_github_output_for_created_and_existing_issues(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out_file = Path(tmp) / "github_output.txt"
+            env = {
+                "GITHUB_REPOSITORY": "example/repo",
+                "GITHUB_RUN_ID": "123",
+                "GH_TOKEN": "synthetic-token",
+                "GITHUB_OUTPUT": str(out_file),
+            }
+            with patch.object(check, "fetch_listing", return_value=NEW), \
+                    patch.object(check, "ensure_issue", return_value="Created: https://github.com/example/repo/issues/45"), \
+                    patch.object(sys, "argv", ["check", "--create-issue"]), \
+                    patch.dict(os.environ, env, clear=False):
+                check.main()
+            self.assertEqual(
+                "created=true\nversion=4.0.0\nissue_number=45\n",
+                out_file.read_text(encoding="utf-8"),
+            )
+
+            out_file.write_text("", encoding="utf-8")
+            with patch.object(check, "fetch_listing", return_value=NEW), \
+                    patch.object(check, "ensure_issue", return_value="Already reported: https://github.com/example/repo/issues/45"), \
+                    patch.object(sys, "argv", ["check", "--create-issue"]), \
+                    patch.dict(os.environ, env, clear=False):
+                check.main()
+            self.assertEqual(
+                "created=false\nversion=4.0.0\nissue_number=\n",
+                out_file.read_text(encoding="utf-8"),
+            )
 
     def test_checked_in_baseline_is_valid(self):
         check.validate_snapshot(json.loads(self.checked_in_baseline.read_text(encoding="utf-8")))
