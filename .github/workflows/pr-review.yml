@@ -1,0 +1,131 @@
+name: PR Review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Pull request number to review
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
+# CoralBricks Subscription allows 1 request in flight at a time; share one global queue
+# across PR reviews and automated porting runs so concurrent jobs never collide.
+concurrency:
+  group: coralbricks-sub
+  cancel-in-progress: false
+
+jobs:
+  review:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (
+        github.event.pull_request.draft == false &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        github.actor != 'github-actions[bot]'
+      )
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      MODEL_ID: ${{ vars.CORALBRICKS_MODEL || 'deepseek-v4.1-flash-abliterated-value' }}
+      EFFORT_LEVEL: ${{ vars.CORALBRICKS_EFFORT || 'high' }}
+    steps:
+      - name: Check review configuration
+        id: config
+        env:
+          API_KEY_PRESENT: ${{ secrets.CORALBRICKS_API_KEY != '' && 'true' || 'false' }}
+          INPUT_PR: ${{ inputs.pr_number || '' }}
+          EVENT_PR: ${{ github.event.pull_request.number || '' }}
+        run: |
+          set -euo pipefail
+          if [[ "$API_KEY_PRESENT" != "true" ]]; then
+            echo "::notice::CORALBRICKS_API_KEY is not configured; skipping DeepSeek PR review."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          pr_num="${INPUT_PR:-$EVENT_PR}"
+          if [[ ! "$pr_num" =~ ^[0-9]+$ ]]; then
+            echo "::error::Invalid pull request number: $pr_num"
+            exit 1
+          fi
+          echo "enabled=true" >> "$GITHUB_OUTPUT"
+          echo "pr_number=$pr_num" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v7
+        if: steps.config.outputs.enabled == 'true'
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Resolve PR commits and restore trusted review prompt
+        id: refs
+        if: steps.config.outputs.enabled == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ steps.config.outputs.pr_number }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'main' }}
+        run: |
+          set -euo pipefail
+          meta=$(gh pr view "$PR_NUMBER" --json baseRefOid,headRefOid)
+          base_sha=$(jq -r '.baseRefOid' <<<"$meta")
+          head_sha=$(jq -r '.headRefOid' <<<"$meta")
+          git fetch --no-tags origin "$DEFAULT_BRANCH" "$base_sha" "$head_sha"
+          git checkout --detach "$head_sha"
+          if git cat-file -e "origin/${DEFAULT_BRANCH}:.github/prompts/pr-review.md" 2>/dev/null; then
+            mkdir -p .github/prompts
+            git show "origin/${DEFAULT_BRANCH}:.github/prompts/pr-review.md" > .github/prompts/pr-review.md
+          fi
+          echo "base_sha=$base_sha" >> "$GITHUB_OUTPUT"
+          echo "head_sha=$head_sha" >> "$GITHUB_OUTPUT"
+
+      - name: Prepare CoralBricks 1M context model catalog
+        if: steps.config.outputs.enabled == 'true'
+        run: |
+          set -euo pipefail
+          curl -fsSL https://www.coralbricks.ai/downloads/coralbricks-codex-models.json \
+            | jq --arg m "$MODEL_ID" '.models[0].slug = $m' \
+            > /tmp/coralbricks-models.json
+          chmod 644 /tmp/coralbricks-models.json
+
+      - name: Run DeepSeek PR review via Codex Action
+        id: codex
+        if: steps.config.outputs.enabled == 'true'
+        uses: openai/codex-action@v1.11
+        env:
+          REVIEW_BASE_SHA: ${{ steps.refs.outputs.base_sha }}
+          REVIEW_HEAD_SHA: ${{ steps.refs.outputs.head_sha }}
+        with:
+          openai-api-key: ${{ secrets.CORALBRICKS_API_KEY }}
+          responses-api-endpoint: https://inference.coralbricks.ai/v1/responses
+          model: ${{ env.MODEL_ID }}
+          effort: ${{ env.EFFORT_LEVEL }}
+          sandbox: read-only
+          safety-strategy: drop-sudo
+          codex-args: '-c model_catalog_json="/tmp/coralbricks-models.json"'
+          prompt-file: .github/prompts/pr-review.md
+          allow-bots: true
+
+      - name: Publish review comment
+        if: steps.config.outputs.enabled == 'true' && steps.codex.outputs.final-message != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ steps.config.outputs.pr_number }}
+          HEAD_SHA: ${{ steps.refs.outputs.head_sha }}
+          REVIEW_BODY: ${{ steps.codex.outputs.final-message }}
+        run: |
+          set -euo pipefail
+          comment_file="$RUNNER_TEMP/review-comment.md"
+          trap 'rm -f "$comment_file"' EXIT
+          {
+            printf '### DeepSeek Code Review (`%s` @ `%.7s`)\n\n' "$MODEL_ID" "$HEAD_SHA"
+            printf '%s\n' "$REVIEW_BODY"
+          } > "$comment_file"
+          gh pr comment "$PR_NUMBER" --body-file "$comment_file"
