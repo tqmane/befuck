@@ -31,7 +31,7 @@ jobs:
         github.actor != 'github-actions[bot]'
       )
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     env:
       MODEL_ID: ${{ vars.CORALBRICKS_MODEL || 'deepseek-v4.1-flash-abliterated-value' }}
       EFFORT_LEVEL: ${{ vars.CORALBRICKS_EFFORT || 'max' }}
@@ -108,7 +108,10 @@ jobs:
           effort: ${{ env.EFFORT_LEVEL }}
           sandbox: read-only
           safety-strategy: drop-sudo
-          codex-args: '-c model_catalog_json="/tmp/coralbricks-models.json"'
+          codex-args: >-
+            -c model_catalog_json="/tmp/coralbricks-models.json"
+            -c model_providers.codex-action-responses-proxy.stream_max_retries=10
+            -c model_providers.codex-action-responses-proxy.stream_idle_timeout_ms=600000
           prompt-file: .github/prompts/pr-review.md
           allow-bots: true
 

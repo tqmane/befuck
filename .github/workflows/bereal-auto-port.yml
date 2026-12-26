@@ -39,7 +39,7 @@ concurrency:
 jobs:
   port-and-review:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 240
     env:
       MODEL_ID: ${{ vars.CORALBRICKS_MODEL || 'deepseek-v4.1-flash-abliterated-value' }}
       EFFORT_LEVEL: ${{ vars.CORALBRICKS_EFFORT || 'max' }}
@@ -134,7 +134,7 @@ jobs:
         run: |
           set -euo pipefail
           rm -rf /tmp/bereal
-          mkdir -p /tmp/bereal/dl /tmp/bereal/splits "$RUNNER_TEMP/tools"
+          mkdir -p /tmp/bereal/dl /tmp/bereal/splits /tmp/bereal/dex "$RUNNER_TEMP/tools"
 
           gh release download --repo EFForg/apkeep --pattern 'apkeep-x86_64-unknown-linux-gnu' -D "$RUNNER_TEMP/tools" --clobber
           chmod +x "$RUNNER_TEMP/tools/apkeep-x86_64-unknown-linux-gnu"
@@ -181,6 +181,7 @@ jobs:
             exit 1
           fi
           cp "$base_apk" /tmp/bereal/base.apk
+          unzip -q -j /tmp/bereal/base.apk 'classes*.dex' -d /tmp/bereal/dex
 
           build_tools="$ANDROID_HOME/build-tools/36.0.0"
           expected_cert="${CERT_OVERRIDE:-$DEFAULT_BEREAL_CERT_SHA256}"
@@ -240,7 +241,10 @@ jobs:
           effort: ${{ env.EFFORT_LEVEL }}
           sandbox: danger-full-access
           safety-strategy: drop-sudo
-          codex-args: '-c model_catalog_json="/tmp/coralbricks-models.json"'
+          codex-args: >-
+            -c model_catalog_json="/tmp/coralbricks-models.json"
+            -c model_providers.codex-action-responses-proxy.stream_max_retries=10
+            -c model_providers.codex-action-responses-proxy.stream_idle_timeout_ms=600000
           prompt-file: .github/prompts/bereal-port.md
           allow-bots: true
 
@@ -333,7 +337,10 @@ jobs:
           effort: ${{ env.EFFORT_LEVEL }}
           sandbox: read-only
           safety-strategy: drop-sudo
-          codex-args: '-c model_catalog_json="/tmp/coralbricks-models.json"'
+          codex-args: >-
+            -c model_catalog_json="/tmp/coralbricks-models.json"
+            -c model_providers.codex-action-responses-proxy.stream_max_retries=10
+            -c model_providers.codex-action-responses-proxy.stream_idle_timeout_ms=600000
           prompt-file: .github/prompts/pr-review.md
           allow-bots: true
 
