@@ -27,19 +27,27 @@ on:
         type: string
 
 permissions:
-  contents: write
-  pull-requests: write
-  issues: write
+  contents: read
 
 # Share the single-flight queue with pr-review.yml for CoralBricks Subscription (max-in-flight = 1).
+# Keep concurrency at workflow level only so sequential jobs inside this workflow never self-deadlock.
 concurrency:
   group: coralbricks-sub
   cancel-in-progress: false
 
 jobs:
-  port-and-review:
+  port:
     runs-on: ubuntu-24.04
     timeout-minutes: 240
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    outputs:
+      ready: ${{ steps.gate.outputs.ready }}
+      pr_number: ${{ steps.pr.outputs.pr_number }}
+      head_sha: ${{ steps.pr.outputs.head_sha }}
+      ver_name: ${{ steps.apk.outputs.ver_name }}
     env:
       MODEL_ID: ${{ vars.CORALBRICKS_MODEL || 'deepseek-v4.1-flash-abliterated-value' }}
       EFFORT_LEVEL: ${{ vars.CORALBRICKS_EFFORT || 'max' }}
@@ -321,15 +329,143 @@ jobs:
           echo "pr_number=$pr_num" >> "$GITHUB_OUTPUT"
           echo "head_sha=$head_sha" >> "$GITHUB_OUTPUT"
 
-      # Runs sequentially right after PR creation so CoralBricks Subscription stays at parallel=1
-      # and works even though GITHUB_TOKEN PR creation does not trigger pull_request workflows.
+  # Separate job required on Linux because openai/codex-action's drop-sudo irreversibly removes
+  # sudo for the remainder of the `port` job; `needs: port` keeps CoralBricks at max-in-flight = 1.
+  review:
+    needs: port
+    if: needs.port.outputs.ready == 'true' && needs.port.outputs.pr_number != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+    env:
+      MODEL_ID: ${{ vars.CORALBRICKS_MODEL || 'deepseek-v4.1-flash-abliterated-value' }}
+      EFFORT_LEVEL: ${{ vars.CORALBRICKS_EFFORT || 'max' }}
+      DEFAULT_BEREAL_CERT_SHA256: '2efdbd738f3fdae901ecb96ead2d7b9b1ee6d2ceab911bdf7b1a3df812f3cfc4'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check out ported commit and restore trusted review prompt
+        id: refs
+        env:
+          HEAD_SHA: ${{ needs.port.outputs.head_sha }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'main' }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin "$DEFAULT_BRANCH" "$HEAD_SHA"
+          git checkout --detach "$HEAD_SHA"
+          if git cat-file -e "origin/${DEFAULT_BRANCH}:.github/prompts/pr-review.md" 2>/dev/null; then
+            mkdir -p .github/prompts
+            git show "origin/${DEFAULT_BRANCH}:.github/prompts/pr-review.md" > .github/prompts/pr-review.md
+          fi
+          base_sha=$(git rev-parse "origin/${DEFAULT_BRANCH}")
+          echo "base_sha=$base_sha" >> "$GITHUB_OUTPUT"
+
+      - name: Set up JDK for optional jadx host cross-check
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK build-tools for APK verification
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'build-tools;36.0.0'
+          log-accepted-android-sdk-licenses: false
+
+      - name: Decompile official BeReal APK for symbol cross-verification (best-effort)
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GPLAY_EMAIL: ${{ secrets.GPLAY_EMAIL }}
+          GPLAY_AAS_TOKEN: ${{ secrets.GPLAY_AAS_TOKEN }}
+          CERT_OVERRIDE: ${{ vars.BEREAL_CERT_SHA256 || '' }}
+          EXPECTED_VER: ${{ needs.port.outputs.ver_name }}
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/bereal
+          mkdir -p /tmp/bereal/dl "$RUNNER_TEMP/tools"
+
+          gh release download --repo EFForg/apkeep --pattern 'apkeep-x86_64-unknown-linux-gnu' -D "$RUNNER_TEMP/tools" --clobber
+          chmod +x "$RUNNER_TEMP/tools/apkeep-x86_64-unknown-linux-gnu"
+          gh release download --repo skylot/jadx --pattern 'jadx-[0-9]*.zip' -D "$RUNNER_TEMP/tools" --clobber
+          unzip -q "$RUNNER_TEMP/tools"/jadx-[0-9]*.zip -d "$RUNNER_TEMP/jadx"
+
+          umask 077
+          apkeep_ini="$RUNNER_TEMP/apkeep.ini"
+          trap 'rm -f "$apkeep_ini"' EXIT
+          aas_token="$GPLAY_AAS_TOKEN"
+          if [[ "$aas_token" == Aas_et/* ]]; then
+            aas_token="aas_et/${aas_token#Aas_et/}"
+          fi
+          cat > "$apkeep_ini" <<EOF
+          [google]
+          email = ${GPLAY_EMAIL}
+          aas_token = ${aas_token}
+          EOF
+
+          "$RUNNER_TEMP/tools/apkeep-x86_64-unknown-linux-gnu" \
+            -a com.bereal.ft \
+            -d google-play \
+            -i "$apkeep_ini" \
+            --accept-tos \
+            -o split_apk=true,locale=ja_JP,timezone=Asia/Tokyo \
+            /tmp/bereal/dl
+          rm -f "$apkeep_ini"
+
+          while IFS= read -r -d '' bundle; do
+            unzip -q "$bundle" -d /tmp/bereal/dl/unpacked
+          done < <(find /tmp/bereal/dl -maxdepth 2 \( -name '*.apks' -o -name '*.xapk' \) -print0)
+
+          base_apk=""
+          while IFS= read -r -d '' candidate; do
+            if unzip -l "$candidate" | grep -q ' classes\.dex$'; then
+              base_apk="$candidate"
+              break
+            fi
+          done < <(find /tmp/bereal/dl -type f -name '*.apk' -print0)
+
+          [[ -n "$base_apk" ]] || exit 1
+          cp "$base_apk" /tmp/bereal/base.apk
+
+          build_tools="$ANDROID_HOME/build-tools/36.0.0"
+          expected_cert="${CERT_OVERRIDE:-$DEFAULT_BEREAL_CERT_SHA256}"
+          expected_cert="${expected_cert//:/}"
+          expected_cert="${expected_cert,,}"
+          actual_cert=$("$build_tools/apksigner" verify --print-certs /tmp/bereal/base.apk \
+            | awk '/Signer #1 certificate SHA-256 digest:/ {print tolower($NF)}')
+          actual_cert="${actual_cert//:/}"
+          [[ "$actual_cert" == "$expected_cert" ]] || { rm -rf /tmp/bereal; exit 1; }
+
+          badging=$("$build_tools/aapt2" dump badging /tmp/bereal/base.apk)
+          ver_name=$(sed -n "s/.*versionName='\([^']*\)'.*/\1/p" <<<"$badging" | head -n 1)
+          if [[ "$ver_name" != "$EXPECTED_VER" ]]; then
+            rm -rf /tmp/bereal
+            exit 0
+          fi
+
+          "$RUNNER_TEMP/jadx/bin/jadx" --no-res -d /tmp/bereal/jadx /tmp/bereal/base.apk || true
+          chmod -R a+rX /tmp/bereal
+
+      - name: Prepare CoralBricks 1M context model catalog
+        run: |
+          set -euo pipefail
+          curl -fsSL https://www.coralbricks.ai/downloads/coralbricks-codex-models.json \
+            | jq --arg m "$MODEL_ID" --arg e "$EFFORT_LEVEL" '.models[0].slug = $m | .models[0].default_reasoning_level = $e' \
+            > /tmp/coralbricks-models.json
+          chmod 644 /tmp/coralbricks-models.json
+
       - name: Run second-pass DeepSeek code review
         id: review
-        if: steps.gate.outputs.ready == 'true' && steps.pr.outputs.pr_number != ''
         uses: openai/codex-action@v1.11
         env:
-          REVIEW_BASE_SHA: origin/main
-          REVIEW_HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
+          REVIEW_BASE_SHA: ${{ steps.refs.outputs.base_sha }}
+          REVIEW_HEAD_SHA: ${{ needs.port.outputs.head_sha }}
         with:
           openai-api-key: ${{ secrets.CORALBRICKS_API_KEY }}
           responses-api-endpoint: https://inference.coralbricks.ai/v1/responses
@@ -345,12 +481,12 @@ jobs:
           allow-bots: true
 
       - name: Post second-pass review comment on PR
-        if: steps.gate.outputs.ready == 'true' && steps.pr.outputs.pr_number != '' && steps.review.outputs.final-message != ''
+        if: steps.review.outputs.final-message != ''
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          PR_NUMBER: ${{ steps.pr.outputs.pr_number }}
-          HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
+          PR_NUMBER: ${{ needs.port.outputs.pr_number }}
+          HEAD_SHA: ${{ needs.port.outputs.head_sha }}
           REVIEW_BODY: ${{ steps.review.outputs.final-message }}
         run: |
           set -euo pipefail
