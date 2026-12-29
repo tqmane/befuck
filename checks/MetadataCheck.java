@@ -39,6 +39,7 @@ public final class MetadataCheck {
         check31030Mapping();
         check31040Mapping();
         check31051Mapping();
+        check31060Mapping();
         checkSmsRequestPayload();
         checkSmsCompatibility();
         checkTextFieldFocusMapping();
@@ -682,6 +683,109 @@ public final class MetadataCheck {
         assert mapping.resolveNativeAdComposable(absent) == null;
     }
 
+    private static void check31060Mapping() throws Exception {
+        var mapping = KnownMappings.find("3.106.0", 3611214L);
+        assert mapping != null : "Missing 3.106.0 mapping";
+        assert KnownMappings.isSupportedVersion("3.106.0", 3611214L);
+        assert !mapping.isKnownVersion("3.106.0", 3611215L);
+        assert KnownMappings.find("3.106.0", 3611215L) == null;
+        assert KnownMappings.find("3.105.1", 3611214L) == null;
+        assert KnownMappings.find("3.106.1", 3611214L) == null;
+        assert KnownMappings.find(null, 3611214L) == null;
+        for (var role : HostClass.values()) {
+            if (role != HostClass.GridCardAction && role != HostClass.FeedPostRemoteModel && role != HostClass.SponsoredPostState)
+                assert !mapping.className(role).isBlank() : role;
+        }
+        for (var role : HostMethod.values()) assert !mapping.methodName(role).isBlank() : role;
+        assert mapping.getMediaFlipBranch() == 8;
+        assert mapping.getGridClickBranch() == 13;
+        assert mapping.getGridCardBlurArgument() == 13;
+        assert mapping.getHomeFeedPostFieldCount() == 13;
+        assert mapping.getPostContentsArity() == 6;
+        assert mapping.getPublishedPostIdField().equals("a");
+        assert mapping.className(HostClass.HomeFeedPost).equals("zj8");
+        assert mapping.className(HostClass.BlurredPostState).equals("wj8");
+        assert mapping.className(HostClass.RegularPostState).equals("xj8");
+        assert mapping.className(HostClass.PostViewState).equals("yj8");
+        assert mapping.className(HostClass.PostFeedState).equals("wai");
+        assert mapping.className(HostClass.SponsoredPost).equals("rai");
+        assert mapping.className(HostClass.FeedBlurOptions).equals("gj8");
+        assert mapping.className(HostClass.HomeFeedMapper).equals("ni8");
+        assert mapping.className(HostClass.HomeFeed).equals("hna");
+        assert mapping.className(HostClass.CorePost).equals("zv5");
+        assert mapping.className(HostClass.User).equals("v4q");
+        assert mapping.className(HostClass.PostSender).equals("gym");
+        assert mapping.className(HostClass.PostRepository).equals("fhf");
+        assert mapping.className(HostClass.UnsentPostRepository).equals("rx5");
+        assert mapping.className(HostClass.UnsentPost).equals("dsp");
+        assert mapping.className(HostClass.CreatePostContinuation).equals("zgf");
+        assert mapping.className(HostClass.CurrentUserProvider).equals("r2a");
+        assert mapping.className(HostClass.ResultSuccess).equals("sro");
+        assert mapping.className(HostClass.BtsMedia).equals("bci");
+        assert mapping.className(HostClass.UploadFailure).equals("CompressionTooBigException");
+        assert mapping.className(HostClass.CameraOriginParser).equals("zkm");
+        assert mapping.className(HostClass.SecondaryCameraOriginParser).equals("iqm");
+        assert mapping.className(HostClass.CameraViewModel).equals("dz2");
+        assert mapping.className(HostClass.LocationRepository).equals("ulc");
+        assert mapping.className(HostClass.Function0).equals("ht9");
+        assert mapping.className(HostClass.Function1).equals("lt9");
+        assert mapping.className(HostClass.Function2).equals("nt9");
+        assert mapping.methodName(HostMethod.ImmutableListCopy).equals("u");
+        assert mapping.methodName(HostMethod.KoinApplication).equals("B");
+        assert mapping.methodName(HostMethod.FlowFirst).equals("w");
+        assert mapping.methodName(HostMethod.SecondaryCameraOrigin).equals("W");
+        assert mapping.methodName(HostMethod.CameraOrigin).equals("X");
+        assert mapping.methodName(HostMethod.KoinResolve).equals("e");
+        assert mapping.methodName(HostMethod.ComposeTraceBegin).equals("B");
+        assert mapping.getRequiresRuntimeRecovery();
+        assert mapping.getLifecycleBindings().size() == 11;
+        assert mapping.getHostPairIpProgram() != null
+                && mapping.getHostPairIpProgram().getStringPools().size() == 32;
+        assert mapping.getSigningCertificateSha256() != null;
+        assert mapping.repackagedLicenseCheck(MetadataCheck.class.getClassLoader()) == null;
+        var loader = MetadataCheck.class.getClassLoader();
+        var sponsored = mapping.sponsoredFeedFields(loader);
+        var card = new wai();
+        card.e = new rai();
+        assert sponsored.size() == 1 && sponsored.get(0).get(card) == card.e;
+        var sms = mapping.smsRequestConstructor(loader);
+        assert sms != null && sms.getDeclaringClass() == hxl.class;
+        var provider = mapping.resolveCurrentUserProvider(loader);
+        assert provider.getFirst() == r2a.class && provider.getSecond() != null;
+        assert provider.getSecond().getParameterTypes()[0] == zo5.class;
+        var blurSwitch = mapping.feedPostBlurSwitchInvoke(loader);
+        assert blurSwitch != null && blurSwitch.getDeclaringClass() == abg.class;
+        assert blurSwitch.getName().equals("invoke");
+        assert mapping.realMojiMenuClick(loader).getDeclaringClass() == pji.class;
+        var postContract = mapping.officialPostObservationContract(loader);
+        assert postContract.getCreateContinuationClass() == zgf.class;
+        assert postContract.getPendingCoreField().getName().equals("r");
+        assert postContract.getPublishMethods().size() == 1
+                && postContract.getPublishMethods().get(0).getDeclaringClass() == fhf.class;
+        assert postContract.getUnsentSaveMethods().size() == 1
+                && postContract.getUnsentSaveMethods().get(0).getDeclaringClass() == rx5.class;
+        var absent = new ClassLoader(null) {};
+        assert mapping.feedPostBlurSwitchInvoke(absent) == null;
+        assert mapping.feedSyncSymbols(absent) == null;
+        assert mapping.resolvePullDownGridCardComposable(absent) == null;
+        assert mapping.resolvePullDownGridMediaComposable(absent) == null;
+        assert mapping.postMapSymbols(absent) == null;
+        var selector = mapping.resolveFeedAdSelector(loader);
+        assert selector != null : "3.106.0 ad selector mapping missing";
+        assert selector.getDeclaringClass() == ke8.class && selector.getName().equals("d");
+        assert selector.getReturnType() == lp.class && selector.getParameterTypes()[0] == wt.class;
+        assert selector.invoke(new ke8(), new wt()) instanceof lp;
+        assert mapping.resolveFeedAdSelector(absent) == null;
+        var ad = mapping.resolveNativeAdComposable(loader);
+        assert ad != null : "3.106.0 native Compose ad mapping missing";
+        assert ad.getDeclaringClass() == g40.class && ad.getName().equals("a");
+        assert ad.getParameterCount() == 13 && ad.getReturnType() == Void.TYPE;
+        assert ad.getParameterTypes()[0] == rnf.class;
+        assert ad.getParameterTypes()[6] == androidx.compose.ui.Modifier.class;
+        assert ad.getParameterTypes()[7] == lt9.class;
+        assert mapping.resolveNativeAdComposable(absent) == null;
+    }
+
     private static void checkRepackagedLicenseCompatibility() throws Exception {
         var loader = MetadataCheck.class.getClassLoader();
         assert LEGACY.repackagedLicenseCheck(loader) == null : "Never alter original 3.97.0 license behavior";
@@ -892,3 +996,50 @@ class mtj {
         this.tokens = tokens;
     }
 }
+
+// 3.106.0 ad selector, native ad renderer, post pipeline and provider fixtures.
+class ke8 { public lp d(wt placement) { return new lp(); } }
+class wt {}
+class rnf {}
+interface ht9 { Object invoke(); }
+interface lt9 { Object invoke(Object value); }
+class g40 {
+    public static void a(rnf state, ht9 action1, ht9 action2, ht9 action3, ht9 action4, ht9 action5,
+                         androidx.compose.ui.Modifier modifier, lt9 action7,
+                         androidx.compose.ui.graphics.Shape shape,
+                         androidx.compose.runtime.internal.ComposableLambdaImpl content,
+                         androidx.compose.runtime.Composer composer, int flags, int flags2) {
+        throw new AssertionError("Resolving a renderer must not execute it");
+    }
+}
+class wai { public rai e; }
+class rai {}
+class hxl {
+    private String deviceId, stableDeviceId, phoneNumber;
+    private java.util.List<?> tokens;
+    hxl(String deviceId, String stableDeviceId, String phoneNumber, java.util.ArrayList<?> tokens) {
+        this.deviceId = deviceId;
+        this.stableDeviceId = stableDeviceId;
+        this.phoneNumber = phoneNumber;
+        this.tokens = tokens;
+    }
+}
+interface zo5 {
+    void resumeWith(Object value);
+    Object getContext();
+}
+class r2a { public Object a(zo5 continuation) { return null; } }
+class gbg {}
+class abg {
+    public gbg u;
+    public Object invoke(Object first, Object second, Object third) { return null; }
+}
+class pji { public Object invoke(Object action) { return null; } }
+class zv5 {}
+class eq1 { public float aspectRatio; }
+class zgf { public zv5 r; }
+class fmh {}
+class dsp {}
+class fhf { public Object e(zv5 post, fmh payload, int retry, java.util.UUID id, zo5 continuation) { return null; } }
+class rx5 { public Object s(dsp post, zo5 continuation) { return null; } }
+class v4q {}

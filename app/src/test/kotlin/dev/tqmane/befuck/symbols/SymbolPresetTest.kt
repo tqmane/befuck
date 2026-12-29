@@ -58,6 +58,7 @@ class SymbolPresetTest {
             Triple("3.103.0", 3607763L, null),
             Triple("3.104.0", 3609504L, null),
             Triple("3.105.1", 3611068L, null),
+            Triple("3.106.0", 3611214L, null),
         )) {
             assertEquals("gridCardClickReplacement mismatch for $ver", expected, KnownMappings.find(ver, code)!!.gridCardClickReplacement)
         }
@@ -218,6 +219,43 @@ class SymbolPresetTest {
         assertEquals(KnownMappings31051::class.java, blurSwitchMethod.declaringClass)
         val feedSyncMethod = mapping.javaClass.getMethod("feedSyncSymbols", ClassLoader::class.java)
         assertEquals(KnownMappings31051::class.java, feedSyncMethod.declaringClass)
+    }
+
+    @Test fun preset31060MatchesCodecSchemaAndGridClickMappings() {
+        val preset = RuntimeEnvironment.getApplication().assets.open("befuck/symbols-3611214.json")
+            .bufferedReader().use { JSONObject(it.readText()) }
+        assertEquals(SymbolCacheCodec.SCHEMA, preset.getInt("schema"))
+        assertEquals(3611214L, preset.getLong("version_code"))
+        val values = preset.getJSONObject("symbols").getJSONObject("values")
+        val mapping = KnownMappings.find(values.getString("versionName"), preset.getLong("version_code"))
+        assertNotNull(mapping)
+        assertNull(mapping!!.gridCardClickReplacement)
+        assertEquals(8, mapping.mediaFlipBranch)
+        val feed = values.getJSONObject("feedMediaSymbols").getJSONObject("values")
+        for (reader in listOf("corePostLocationSymbols", "mapPlaceholderLocationSymbols", "friendGraphSymbols")) {
+            assertFalse("Preset 3.106.0 missing $reader", feed.isNull(reader))
+        }
+        for ((key, record) in listOf("rootKeys" to values, "feedKeys" to feed)) {
+            val field = SymbolCacheCodec::class.java.getDeclaredField(key).apply { isAccessible = true }
+            @Suppress("UNCHECKED_CAST") val names = field.get(SymbolCacheCodec) as List<String>
+            names.forEach { assertTrue("Preset 3.106.0 missing $it", record.has(it)) }
+        }
+    }
+
+    @Test fun mappings31060UseDomainBlurStateClassesAndRewriter() {
+        val mapping = KnownMappings.find("3.106.0", 3611214L)!!
+        assertEquals("wj8", mapping.className(HostClass.BlurredPostState))
+        assertEquals("xj8", mapping.className(HostClass.RegularPostState))
+        assertEquals("yj8", mapping.className(HostClass.PostViewState))
+        assertEquals("zj8", mapping.className(HostClass.HomeFeedPost))
+        assertEquals(13, mapping.homeFeedPostFieldCount)
+        assertTrue(mapping.requiresRuntimeRecovery)
+        val rewriterMethod = mapping.javaClass.getMethod("feedBlurModelRewriter", ClassLoader::class.java)
+        assertEquals(HostMappings::class.java, rewriterMethod.declaringClass)
+        val blurSwitchMethod = mapping.javaClass.getMethod("feedPostBlurSwitchInvoke", ClassLoader::class.java)
+        assertEquals(KnownMappings31060::class.java, blurSwitchMethod.declaringClass)
+        val feedSyncMethod = mapping.javaClass.getMethod("feedSyncSymbols", ClassLoader::class.java)
+        assertEquals(KnownMappings31060::class.java, feedSyncMethod.declaringClass)
     }
 
     @Test fun feedSyncEnumNameMatcherHandlesPascalAndUpperSnakeCase() {
