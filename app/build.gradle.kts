@@ -29,8 +29,8 @@ android {
         applicationId = "dev.tqmane.befuck"
         minSdk = 29
         targetSdk = 35
-        versionCode = 20
-        versionName = "1.0.0"
+        versionCode = 21
+        versionName = "1.0.1"
         buildConfigField("String", "SYMBOL_REVISION", "\"$symbolRevision\"")
     }
 
